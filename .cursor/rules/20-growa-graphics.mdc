@@ -1,0 +1,20 @@
+---
+description: Preserve Growa's graphic style while allowing a complete functional/architectural redesign
+globs: app/**,src/**,styles/**,public/**
+alwaysApply: false
+---
+
+# Only fixed PRODUCT DESIGN constraint: visual consistency with Growa
+
+For visual redesign, extract the style from actual repo source:
+- `styles/growa/theme.css` is the canonical brand token file.
+- `src/app/globals.css` maps Growa styling onto application semantics.
+- Official brand assets and rules are ported from `GiuBlockchainDEV/v0-growa-qatar-gov`.
+
+You are empowered to redesign the whole interface: information architecture, navigation, positioning, density, maps, visualization techniques, journey, object graph, animations, user roles and pages. You may replace current UI and file organization. Maintain only its recognizable visual identity: ink/cream/sage/stone color family, typography direction (DM Sans), spacing quality, restrained semantic colors and recognizable graphic tone. Use local design tokens wherever possible rather than copying hardcoded colors into every new component.
+
+Primary actions use **ink**, not sage. Sage is agronomic "good", not an action colour.
+The square lattice (not circles) is the brand data-point pattern.
+Never enclose the Growa wordmark in a tile, pill or circle.
+
+Do not turn the visual identity constraint into a constraint on product capabilities or technical architecture.

@@ -1,32 +1,92 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  GOVCAT,
+  MODE_GOV_KEYS,
+  hexToRgba,
+  officialUrl,
+} from "@/lib/cgis/catalog";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
+import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
+import {
+  planetaryIntelligenceLayer,
+  planetarySatelliteBasemap,
+  toArcGisTileTemplate,
+} from "@/lib/planetary/computer";
 
 type Props = {
   modeId: string;
   scope: "doha" | "qatar";
   apiKey?: string | null;
+  opacity?: number;
+  groundEdges?: boolean;
+  buildingEdges?: boolean;
+  edgeWidth?: number;
+  year?: number;
+  season?: string;
 };
 
-type ArcView = {
-  when: () => Promise<unknown>;
-  destroy?: () => void;
+// ArcGIS AMD modules are untyped at runtime in this CDN integration.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ArcAny = any;
+
+type Engine = {
+  view: ArcAny;
+  map: ArcAny;
+  arc: Record<string, ArcAny>;
+  buildings: ArcAny[];
+  originals: Map<ArcAny, { renderer: ArcAny; visible: boolean }>;
+  govLayers: Map<string, ArcAny>;
+  overlay: ArcAny | null;
+  edgeLayer: ArcAny | null;
+  edgeStyle: ArcAny | null;
+  edgeInfo: ArcAny | null;
+  /** Saved basemap layer visibility while intelligence rasters hide satellite. */
+  basemapVis: Map<ArcAny, boolean>;
+  satelliteHidden: boolean;
+  modeRev: number;
+  destroyed: boolean;
 };
 
-type ArcConstructor = new (args: Record<string, unknown>) => unknown;
+function forEachBasemapLayer(map: ArcAny, fn: (layer: ArcAny) => void) {
+  const bm = map?.basemap;
+  if (!bm) return;
+  for (const coll of [bm.baseLayers, bm.referenceLayers]) {
+    coll?.forEach?.((l: ArcAny) => fn(l));
+  }
+}
+
+/** Hide satellite (and ground edge overlay) so intelligence rasters read clearly. */
+function hideSatelliteBasemap(eng: Engine) {
+  if (eng.satelliteHidden) return;
+  forEachBasemapLayer(eng.map, (layer) => {
+    if (!eng.basemapVis.has(layer)) {
+      eng.basemapVis.set(layer, layer.visible !== false);
+    }
+    layer.visible = false;
+  });
+  if (eng.edgeLayer) eng.edgeLayer.visible = false;
+  eng.satelliteHidden = true;
+}
+
+/** Restore satellite after intelligence is turned off / switched to CGIS/city. */
+function showSatelliteBasemap(eng: Engine, groundEdges: boolean) {
+  forEachBasemapLayer(eng.map, (layer) => {
+    if (layer === eng.edgeLayer) {
+      layer.visible = !!groundEdges;
+      return;
+    }
+    const prev = eng.basemapVis.get(layer);
+    layer.visible = prev === undefined ? true : prev;
+  });
+  if (eng.edgeLayer) eng.edgeLayer.visible = !!groundEdges;
+  eng.satelliteHidden = false;
+}
 
 declare global {
   interface Window {
-    require?: (
-      mods: string[],
-      cb: (
-        WebScene: ArcConstructor,
-        SceneView: ArcConstructor,
-        esriConfig: { apiKey?: string },
-        Camera: ArcConstructor,
-      ) => void,
-    ) => void;
+    require?: (mods: string[], cb: (...args: ArcAny[]) => void, err?: (e: Error) => void) => void;
   }
 }
 
@@ -40,9 +100,14 @@ function loadCss(href: string) {
 
 function loadScript(src: string) {
   return new Promise<void>((resolve, reject) => {
+    if (typeof window.require === "function") {
+      resolve();
+      return;
+    }
     const existing = document.querySelector(`script[src="${src}"]`);
     if (existing) {
-      resolve();
+      existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("ArcGIS SDK failed")));
       return;
     }
     const s = document.createElement("script");
@@ -54,13 +119,218 @@ function loadScript(src: string) {
   });
 }
 
-export function CityViewMap({ modeId, scope, apiKey }: Props) {
-  const host = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState("Loading map runtime…");
-  const [error, setError] = useState<string | null>(null);
-  const viewRef = useRef<ArcView | null>(null);
+function requireModules(names: string[]) {
+  return new Promise<Record<string, ArcAny>>((resolve, reject) => {
+    if (!window.require) {
+      reject(new Error("ArcGIS loader unavailable"));
+      return;
+    }
+    window.require!(
+      names,
+      (...args: ArcAny[]) => {
+        const keys = [
+          "WebScene",
+          "SceneView",
+          "Basemap",
+          "config",
+          "Camera",
+          "FeatureLayer",
+          "WebTileLayer",
+          "VectorTileLayer",
+          "reactiveUtils",
+        ];
+        const out: Record<string, ArcAny> = {};
+        keys.forEach((k, i) => {
+          out[k] = args[i];
+        });
+        resolve(out);
+      },
+      (e: Error) => reject(e),
+    );
+  });
+}
 
+function edgeSpec(size: number) {
+  return { type: "solid", color: [0, 0, 0, 1], size };
+}
+
+/** Simple mesh that keeps original shading (multiply white) + black solid edges. */
+function edgedMeshRenderer(edge: ArcAny) {
+  return {
+    type: "simple",
+    symbol: {
+      type: "mesh-3d",
+      symbolLayers: [
+        {
+          type: "fill",
+          material: { color: "#ffffff", colorMixMode: "multiply" },
+          edges: { ...edge, color: [...edge.color] },
+        },
+      ],
+    },
+  };
+}
+
+function setRendererEdges(renderer: ArcAny, edge: ArcAny) {
+  let count = 0;
+  const visited = new Set<ArcAny>();
+  function changeSymbol(symbol: ArcAny) {
+    if (!symbol || visited.has(symbol)) return;
+    visited.add(symbol);
+    const type = symbol.type;
+    if (type !== "mesh-3d" && type !== "polygon-3d" && type !== "mesh-3d-symbol") return;
+    const layers = symbol.symbolLayers?.toArray?.() ?? symbol.symbolLayers ?? [];
+    for (const layer of layers) {
+      if (
+        (type.includes("mesh") && (layer.type === "fill" || !layer.type)) ||
+        layer.type === "extrude" ||
+        layer.type === "fill"
+      ) {
+        layer.edges = { ...edge, color: [...edge.color] };
+        count++;
+      }
+    }
+  }
+  changeSymbol(renderer.symbol);
+  changeSymbol(renderer.defaultSymbol);
+  for (const key of ["uniqueValueInfos", "classBreakInfos"]) {
+    renderer[key]?.forEach((info: ArcAny) => changeSymbol(info.symbol));
+  }
+  renderer.uniqueValueGroups?.forEach((group: ArcAny) =>
+    group.classes?.forEach((info: ArcAny) => changeSymbol(info.symbol)),
+  );
+  return count;
+}
+
+function collectBuildings(map: ArcAny) {
+  const out: ArcAny[] = [];
+  const push = (l: ArcAny) => {
+    if (l && !out.includes(l)) out.push(l);
+  };
+  map.allLayers?.forEach(push);
+  map.basemap?.baseLayers?.forEach(push);
+  map.basemap?.referenceLayers?.forEach(push);
+  const scene = out.filter((l) => {
+    const t = String(l.type || "");
+    const lt = String(l.layerType || l.geometryType || "");
+    if (/tree|vegetation|water|point cloud|integrated.?mesh/i.test(l.title || "")) {
+      return false;
+    }
+    return (
+      t === "scene" ||
+      t === "scene-layer" ||
+      lt === "3d-object" ||
+      /building|city|urban|3d object/i.test(l.title || "")
+    );
+  });
+  const named = scene.filter((l) =>
+    /building|city|urban|3d object/i.test(l.title || ""),
+  );
+  return named.length ? named : scene.filter((l) => l.layerType === "3d-object" || /building/i.test(l.title || ""));
+}
+
+/** Always paint black 3D building edges — including when no thematic layer is active. */
+function applyBuildingEdges(eng: Engine, enabled: boolean, widthPx: number) {
+  // Refresh discovery: scene layers often finish loading after first paint.
+  const found = collectBuildings(eng.map);
+  for (const layer of found) {
+    if (!eng.originals.has(layer)) {
+      eng.originals.set(layer, {
+        renderer: layer.renderer?.clone?.() ?? layer.renderer,
+        visible: layer.visible !== false,
+      });
+    }
+  }
+  if (found.length) eng.buildings = found;
+
+  const width = Math.max(1, Math.min(3, widthPx));
+  const edge = edgeSpec(width);
+
+  for (const layer of eng.buildings) {
+    const original = eng.originals.get(layer);
+    if (!original) continue;
+    try {
+      // Keep original city buildings visible even with no thematic layer.
+      if (layer.visible === false && enabled) layer.visible = true;
+
+      if (!enabled) {
+        if (original.renderer) layer.renderer = original.renderer;
+        continue;
+      }
+
+      let next =
+        original.renderer?.clone?.() ??
+        (original.renderer ? structuredClone(original.renderer) : null);
+
+      if (!next) {
+        next = edgedMeshRenderer(edge);
+      } else if (!setRendererEdges(next, edge)) {
+        // Renderer had no mutable mesh fill — force edged mesh while preserving shading.
+        next = edgedMeshRenderer(edge);
+      }
+      layer.renderer = next;
+    } catch (e) {
+      try {
+        layer.renderer = edgedMeshRenderer(edge);
+      } catch (err) {
+        console.warn("Building edges", layer.title, e, err);
+      }
+    }
+  }
+  return eng.buildings.length;
+}
+
+function govSymbol(color: string, outline = false) {
+  return {
+    type: "simple-fill",
+    // Higher fill alpha so successive CGIS modes are visually distinct over satellite.
+    color: outline ? [0, 0, 0, 0] : hexToRgba(color, 0.72),
+    outline: {
+      color: outline ? hexToRgba(color, 1) : [17, 30, 19, 1],
+      width: outline ? 1.4 : 0.9,
+    },
+  };
+}
+
+function govRenderer(key: string) {
+  const c = GOVCAT[key];
+  if (c.classes && c.classField) {
+    return {
+      type: "unique-value",
+      field: c.classField,
+      defaultSymbol: govSymbol(c.color),
+      uniqueValueInfos: c.classes.map(([value, label, color]) => ({
+        value,
+        label,
+        symbol: govSymbol(color),
+      })),
+    };
+  }
+  return { type: "simple", symbol: govSymbol(c.color, !!c.outline) };
+}
+
+export function CityViewMap({
+  modeId,
+  scope,
+  apiKey,
+  opacity = 78,
+  groundEdges = true,
+  buildingEdges = true,
+  edgeWidth = 2.4,
+  year = 2024,
+  season = "summer",
+}: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const engine = useRef<Engine | null>(null);
+  const [status, setStatus] = useState("Connecting to ArcGIS…");
+  const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const bootOnce = useRef(false);
+
+  // Boot once — never remount on mode/scope (that was resetting the camera).
   useEffect(() => {
+    if (bootOnce.current) return;
+    bootOnce.current = true;
     let cancelled = false;
 
     async function boot() {
@@ -68,51 +338,117 @@ export function CityViewMap({ modeId, scope, apiKey }: Props) {
       try {
         loadCss(ESRI.cssUrl);
         await loadScript(ESRI.sdkUrl);
-        if (cancelled || !window.require) throw new Error("ArcGIS loader unavailable");
+        if (cancelled) return;
+        const arc = await requireModules([
+          "esri/WebScene",
+          "esri/views/SceneView",
+          "esri/Basemap",
+          "esri/config",
+          "esri/Camera",
+          "esri/layers/FeatureLayer",
+          "esri/layers/WebTileLayer",
+          "esri/layers/VectorTileLayer",
+          "esri/core/reactiveUtils",
+        ]);
+        if (cancelled) return;
+        if (apiKey) arc.config.apiKey = apiKey;
 
-        await new Promise<void>((resolve, reject) => {
-          window.require!(
-            ["esri/WebScene", "esri/views/SceneView", "esri/config", "esri/Camera"],
-            (WebScene, SceneView, esriConfig, Camera) => {
-              try {
-                if (apiKey) esriConfig.apiKey = apiKey;
-                const scene = new WebScene({
-                  portalItem: { id: ESRI.defaultWebSceneId },
-                });
-                const cam = scope === "qatar" ? CAMERAS.qatar : CAMERAS.westbay;
-                const view = new SceneView({
-                  container: host.current,
-                  map: scene,
-                  qualityProfile: "high",
-                  camera: new Camera({
-                    position: {
-                      longitude: cam.lon,
-                      latitude: cam.lat,
-                      z: cam.z,
-                    },
-                    heading: cam.heading,
-                    tilt: cam.tilt,
-                  }),
-                  ui: { components: ["attribution"] },
-                }) as ArcView;
-                viewRef.current = view;
-                view
-                  .when()
-                  .then(() => {
-                    if (!cancelled) setStatus(`Scene ready · mode ${modeId}`);
-                    resolve();
-                  })
-                  .catch((e: unknown) => reject(e));
-              } catch (e) {
-                reject(e);
-              }
-            },
-          );
+        const map = new arc.WebScene({
+          portalItem: { id: ESRI.defaultWebSceneId },
         });
+        await map.load();
+        if (cancelled) return;
+
+        // Ground under 3D city: Microsoft Planetary Computer Sentinel-2 mosaic.
+        setStatus("Loading Planetary Computer Sentinel-2…");
+        const pcBase = await planetarySatelliteBasemap(year, season);
+        if (cancelled) return;
+        const pcLayer = new arc.WebTileLayer({
+          urlTemplate: toArcGisTileTemplate(pcBase.tileTemplate),
+          title: pcBase.title,
+          copyright: pcBase.copyright,
+        });
+        map.basemap = new arc.Basemap({
+          baseLayers: [pcLayer],
+          title: "Microsoft Planetary Computer",
+        });
+
+        const cam = CAMERAS.westbay;
+        const view = new arc.SceneView({
+          container: host.current,
+          map,
+          qualityProfile: "high",
+          camera: new arc.Camera({
+            position: {
+              longitude: cam.lon,
+              latitude: cam.lat,
+              z: cam.z,
+            },
+            heading: cam.heading,
+            tilt: cam.tilt,
+          }),
+          popupEnabled: false,
+          ui: { components: ["attribution", "zoom", "compass", "navigation-toggle"] },
+          environment: {
+            lighting: {
+              date: new Date(Date.UTC(2024, 5, 21, 10, 0, 0)),
+              directShadowsEnabled: true,
+              waterReflectionEnabled: true,
+            },
+            atmosphereEnabled: true,
+            starsEnabled: false,
+          },
+        });
+        await view.when();
+        if (cancelled) {
+          view.destroy();
+          return;
+        }
+
+        // Wait briefly for scene layers, then collect buildings.
+        await Promise.allSettled(
+          (map.allLayers?.toArray?.() ?? []).map((l: ArcAny) =>
+            l.load?.().catch(() => null),
+          ),
+        );
+        const buildings = collectBuildings(map);
+        const originals = new Map(
+          buildings.map((l) => [
+            l,
+            {
+              renderer: l.renderer?.clone?.() ?? l.renderer,
+              visible: l.visible,
+            },
+          ]),
+        );
+
+        engine.current = {
+          view,
+          map,
+          arc,
+          buildings,
+          originals,
+          govLayers: new Map(),
+          overlay: null,
+          edgeLayer: null,
+          edgeStyle: null,
+          edgeInfo: null,
+          basemapVis: new Map(),
+          satelliteHidden: false,
+          modeRev: 0,
+          destroyed: false,
+        };
+
+        setStatus(
+          `Doha 3D · West Bay · Planetary Computer S2 · ${buildings.length} building layer(s)`,
+        );
+        setError(null);
+        setReady(true);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Map failed to start");
           setStatus("Map unavailable");
+          setReady(false);
         }
       }
     }
@@ -120,17 +456,273 @@ export function CityViewMap({ modeId, scope, apiKey }: Props) {
     boot();
     return () => {
       cancelled = true;
-      try {
-        viewRef.current?.destroy?.();
-      } catch {
-        /* ignore */
+      setReady(false);
+      const eng = engine.current;
+      if (eng) {
+        eng.destroyed = true;
+        try {
+          eng.view?.destroy?.();
+        } catch {
+          /* ignore */
+        }
+        engine.current = null;
       }
-      viewRef.current = null;
+      bootOnce.current = false;
     };
-  }, [apiKey, modeId, scope]);
+    // apiKey only on first boot — changing key requires full remount via key prop if needed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Scope → fly camera without remounting (skip first paint — boot already set West Bay).
+  const scopeReady = useRef(false);
+  useEffect(() => {
+    if (!ready) return;
+    const eng = engine.current;
+    if (!eng || eng.destroyed || !eng.view) return;
+    if (!scopeReady.current) {
+      scopeReady.current = true;
+      return;
+    }
+    const cam = scope === "qatar" ? CAMERAS.qatar : CAMERAS.westbay;
+    eng.view
+      .goTo(
+        {
+          position: { longitude: cam.lon, latitude: cam.lat, z: cam.z },
+          heading: cam.heading,
+          tilt: cam.tilt,
+        },
+        { duration: 900 },
+      )
+      .catch(() => {});
+    setStatus(
+      scope === "qatar"
+        ? "National overview · Qatar"
+        : "Doha 3D · West Bay · satellite ground",
+    );
+  }, [scope, ready]);
+
+  // Building edges (3D black outlines) — always, including city / no thematic layer.
+  useEffect(() => {
+    if (!ready) return;
+    const eng = engine.current;
+    if (!eng || eng.destroyed) return;
+
+    const paint = () => applyBuildingEdges(eng, buildingEdges, edgeWidth);
+    paint();
+
+    // Scene layers often arrive after WebScene.when(); retry briefly.
+    const t1 = setTimeout(paint, 800);
+    const t2 = setTimeout(paint, 2500);
+    const t3 = setTimeout(paint, 5000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [buildingEdges, edgeWidth, ready, modeId]);
+
+  // Ground edges over satellite (2D black road / park / water linework).
+  useEffect(() => {
+    if (!ready) return;
+    const eng = engine.current;
+    if (!eng || eng.destroyed) return;
+    let cancelled = false;
+
+    async function syncEdges() {
+      const { map, arc, view } = eng!;
+      if (!groundEdges) {
+        if (eng!.edgeLayer) eng!.edgeLayer.visible = false;
+        return;
+      }
+      try {
+        if (!eng!.edgeLayer) {
+          const layer = new arc.VectorTileLayer({
+            portalItem: { id: ESRI.topoItemId },
+            title: "Growa | native urban linework",
+            visible: false,
+            // Keep satellite readable; this layer is line edges only over imagery.
+            opacity: 1,
+          });
+          await layer.load();
+          if (cancelled || eng!.destroyed) {
+            layer.destroy();
+            return;
+          }
+          const info = layer.currentStyleInfo;
+          if (!info?.style?.layers?.length) throw new Error("Vector style unavailable");
+          eng!.edgeStyle = absoluteStyle(info.style, info);
+          eng!.edgeInfo = info;
+          eng!.edgeLayer = layer;
+          map.basemap?.baseLayers?.add(layer);
+        }
+        const result = stylizeTopo(eng!.edgeStyle, edgeWidth, "all", {
+          overSatellite: true,
+        });
+        if (!result.counts.roads) throw new Error("No road styles found");
+        await eng!.edgeLayer.loadStyle(result.style);
+        if (cancelled || eng!.destroyed) return;
+        // Do not show road edges while an intelligence raster hid the satellite.
+        eng!.edgeLayer.visible = !eng!.satelliteHidden;
+        try {
+          await view.whenLayerView(eng!.edgeLayer);
+        } catch {
+          /* optional */
+        }
+      } catch (e) {
+        console.warn("Ground edges:", e);
+      }
+    }
+
+    syncEdges();
+    return () => {
+      cancelled = true;
+    };
+  }, [groundEdges, edgeWidth, ready]);
+
+  // Live mode switching — toggle CGIS / imagery without remounting.
+  useEffect(() => {
+    if (!ready) return;
+    const eng = engine.current;
+    if (!eng || eng.destroyed) return;
+    let cancelled = false;
+    const rev = ++eng.modeRev;
+
+    async function applyMode() {
+      const e = engine.current;
+      if (!e || e.destroyed || cancelled || rev !== e.modeRev) return;
+      const { map, arc, govLayers, view } = e;
+      const op = Math.max(0.2, Math.min(1, opacity / 100));
+
+      // Hide previous thematic overlay.
+      if (e.overlay) {
+        try {
+          e.overlay.visible = false;
+          map.remove(e.overlay);
+          e.overlay.destroy?.();
+        } catch {
+          /* ignore */
+        }
+        e.overlay = null;
+      }
+      for (const [, layer] of govLayers) layer.visible = false;
+
+      if (modeId === "city" || !modeId) {
+        // No thematic layer: restore satellite + edges.
+        showSatelliteBasemap(e, groundEdges);
+        applyBuildingEdges(e, buildingEdges, edgeWidth);
+        setStatus("Original 3D city · Planetary Computer ground · black building edges");
+        return;
+      }
+
+      const govKeys = MODE_GOV_KEYS[modeId];
+      if (govKeys?.length) {
+        // CGIS polygons drape over Planetary Computer imagery — keep it visible.
+        showSatelliteBasemap(e, groundEdges);
+        setStatus(`Loading CGIS · ${modeId}…`);
+        const wanted = new Set(govKeys);
+        // Hide every cached CGIS layer first (including keys not in this mode).
+        for (const [key, layer] of govLayers) {
+          layer.visible = wanted.has(key) ? layer.visible : false;
+        }
+        await Promise.allSettled(
+          govKeys.map(async (key) => {
+            let layer = govLayers.get(key);
+            const cat = GOVCAT[key];
+            const where = cat.where || "1=1";
+            if (!layer) {
+              layer = new arc.FeatureLayer({
+                url: officialUrl(key),
+                title: `CGIS | ${cat.title}`,
+                visible: false,
+                definitionExpression: where,
+                minScale: cat.minScale || 0,
+                maxScale: 0,
+                labelsVisible: false,
+                elevationInfo: { mode: "on-the-ground" },
+                popupEnabled: true,
+                opacity: op,
+                listMode: "hide",
+              });
+              if (!cat.nativeRenderer) layer.renderer = govRenderer(key);
+              await layer.load();
+              if (cancelled || rev !== e.modeRev) {
+                layer.destroy();
+                return;
+              }
+              map.add(layer);
+              govLayers.set(key, layer);
+            } else {
+              layer.opacity = op;
+              layer.definitionExpression = where;
+              if (!cat.nativeRenderer) layer.renderer = govRenderer(key);
+              else if (layer.renderer && cat.nativeRenderer) {
+                /* keep service renderer */
+              }
+              try {
+                layer.refresh?.();
+              } catch {
+                /* optional */
+              }
+            }
+            layer.visible = true;
+            try {
+              await view.whenLayerView(layer);
+            } catch {
+              /* streams with zoom */
+            }
+          }),
+        );
+        if (!cancelled && rev === e.modeRev) {
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
+          setStatus(`CGIS · ${modeId} · ${govKeys.join(" + ")}`);
+        }
+        return;
+      }
+
+      // Intelligence from Microsoft Planetary Computer mosaics (not Esri ImageServer).
+      try {
+        const live = await planetaryIntelligenceLayer(modeId, year, season);
+        if (!live) {
+          showSatelliteBasemap(e, groundEdges);
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
+          setStatus(`Mode ${modeId} · awaiting published earthna product`);
+          return;
+        }
+        if (cancelled || rev !== e.modeRev) return;
+        setStatus(`Loading ${live.title}…`);
+        // Hide PC true-colour basemap so the intelligence mosaic reads clearly.
+        hideSatelliteBasemap(e);
+        const layer = new arc.WebTileLayer({
+          urlTemplate: toArcGisTileTemplate(live.tileTemplate),
+          title: live.title,
+          copyright: live.copyright,
+          opacity: Math.max(op, live.opacity ?? 0.9),
+          listMode: "hide",
+        });
+        map.add(layer);
+        e.overlay = layer;
+        applyBuildingEdges(e, buildingEdges, edgeWidth);
+        if (!cancelled && rev === e.modeRev) {
+          setStatus(`${live.title} · basemap hidden`);
+        }
+      } catch (err) {
+        showSatelliteBasemap(e, groundEdges);
+        if (!cancelled && rev === e.modeRev) {
+          setStatus(
+            `Planetary Computer unavailable · ${err instanceof Error ? err.message : "error"}`,
+          );
+        }
+      }
+    }
+
+    applyMode();
+    return () => {
+      cancelled = true;
+    };
+  }, [modeId, opacity, ready, buildingEdges, edgeWidth, year, season, groundEdges]);
 
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%", background: "#d7e0d6" }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#1a1f1c" }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
       <div
         style={{
@@ -138,15 +730,16 @@ export function CityViewMap({ modeId, scope, apiKey }: Props) {
           left: 12,
           bottom: 12,
           zIndex: 2,
-          background: "rgba(255,255,255,0.92)",
-          border: "1px solid var(--border)",
+          background: "rgba(255,255,255,0.94)",
+          border: "1px solid var(--border-subtle, #e1e4dc)",
           borderRadius: 8,
           padding: "8px 10px",
           fontSize: 12,
-          maxWidth: 360,
+          maxWidth: 420,
+          color: "var(--growa-ink, #111E13)",
         }}
       >
-        {error ? <span style={{ color: "var(--danger)" }}>{error}</span> : status}
+        {error ? <span style={{ color: "var(--status-critical, #A8392B)" }}>{error}</span> : status}
       </div>
     </div>
   );

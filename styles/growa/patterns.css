@@ -1,0 +1,8 @@
+.growa-square-grid{
+  background:var(--dot-color,rgba(238,244,201,.92));
+  -webkit-mask-image:repeating-linear-gradient(to bottom,#000 0 var(--dot-size),transparent var(--dot-size) var(--dot-step)),repeating-linear-gradient(to right,#000 0 var(--dot-size),transparent var(--dot-size) var(--dot-step));
+  mask-image:repeating-linear-gradient(to bottom,#000 0 var(--dot-size),transparent var(--dot-size) var(--dot-step)),repeating-linear-gradient(to right,#000 0 var(--dot-size),transparent var(--dot-size) var(--dot-step));
+  -webkit-mask-composite:source-in;mask-composite:intersect;
+  pointer-events:none;
+}
+.growa-dotted-rule{border:0;border-top:1px dotted var(--border-default);height:0;margin:0}

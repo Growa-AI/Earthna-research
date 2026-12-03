@@ -5,9 +5,38 @@ type Props = {
   href?: string;
   onClick?: () => void;
   type?: "button" | "submit";
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "outline" | "accent";
   disabled?: boolean;
   className?: string;
+};
+
+/** Inline colours so unlayered `a { color: inherit }` cannot blank the label. */
+const VARIANT_STYLE: Record<NonNullable<Props["variant"]>, React.CSSProperties> = {
+  primary: {
+    background: "var(--growa-ink)",
+    color: "#FFFFFF",
+    borderColor: "var(--growa-ink)",
+  },
+  secondary: {
+    background: "var(--growa-stone-100)",
+    color: "var(--growa-ink)",
+    borderColor: "transparent",
+  },
+  ghost: {
+    background: "transparent",
+    color: "var(--growa-ink)",
+    borderColor: "transparent",
+  },
+  outline: {
+    background: "transparent",
+    color: "var(--growa-sage-700)",
+    borderColor: "var(--growa-sage)",
+  },
+  accent: {
+    background: "var(--growa-cream)",
+    color: "var(--growa-ink)",
+    borderColor: "transparent",
+  },
 };
 
 export function Button({
@@ -19,42 +48,49 @@ export function Button({
   disabled,
   className,
 }: Props) {
-  const base: React.CSSProperties = {
+  const cls = ["g-btn", className].filter(Boolean).join(" ");
+  const style: React.CSSProperties = {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    borderRadius: 8,
-    padding: "10px 14px",
-    fontWeight: 650,
-    border: "1px solid var(--border)",
+    height: 40,
+    padding: "0 20px",
+    fontSize: 14,
+    lineHeight: 1.2,
+    fontWeight: 500,
+    borderRadius: 999,
+    border: "1px solid transparent",
     cursor: disabled ? "not-allowed" : "pointer",
-    opacity: disabled ? 0.55 : 1,
+    opacity: disabled ? 0.4 : 1,
+    textDecoration: "none",
+    whiteSpace: "nowrap",
+    ...VARIANT_STYLE[variant],
   };
-  const styles: Record<string, React.CSSProperties> = {
-    primary: {
-      ...base,
-      background: "var(--sage)",
-      borderColor: "var(--sage)",
-      color: "#fff",
-    },
-    secondary: { ...base, background: "#fff", color: "var(--ink)" },
-    ghost: { ...base, background: "transparent", borderColor: "transparent" },
-  };
+
   if (href) {
     return (
-      <Link href={href} style={styles[variant]} className={className}>
+      <Link
+        href={href}
+        className={cls}
+        style={{
+          ...style,
+          pointerEvents: disabled ? "none" : undefined,
+        }}
+        aria-disabled={disabled || undefined}
+      >
         {children}
       </Link>
     );
   }
+
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      style={styles[variant]}
-      className={className}
+      className={cls}
+      style={style}
     >
       {children}
     </button>
