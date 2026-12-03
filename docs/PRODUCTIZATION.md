@@ -3,202 +3,311 @@
 **Status:** Architecture / delivery plan (not an implemented release)  
 **Baseline:** Growa CityView V18 interactive prototype  
 **Contractual reference:** Qatar Foundation / Earthna SOW — *Resilient Urban Green Spaces in Hot and Arid Regions*  
-**Target delivery:** January 2027 (SOW)
+**Target delivery:** January 2027 (SOW)  
+**Platform backbone:** existing Supabase project **`growagov`** (`qczaynvalytoqesfwdue`) + Growa Next.js gov app
 
-This document explains how to turn the current standalone HTML preview into a deliverable product that can satisfy the Earthna research workflow and the CityView-equivalent tenant requirement.
+This document explains how to turn the standalone HTML preview into a product hosted on the same identity, tenancy and ops stack as Growa Gov — not a separate Supabase project.
 
 ---
 
 ## 1. What exists today
 
-V18 is a **self-contained browser prototype**:
+### V18 prototype
 
 | Layer | Current state |
 |---|---|
-| Runtime | Single HTML file with embedded CSS/JS; ArcGIS Maps SDK 4.34 from CDN |
-| Backend | None |
-| Database | None |
-| Auth / tenant | None (optional Esri API key kept only in the page session) |
-| Analytics | Client-side exploratory NDVI/NDMI/LST, Gi*, UTFVI, display-only super-resolution |
-| Official GIS | Live CGIS FeatureLayer queries + national inventory search/fly-to |
-| Research products | Import-only GeoJSON attributes (`typology`, `canopy_pct`, `dpc_pct`, …) |
-| Hosting model | Open the file locally or publish as static HTTPS demo |
+| Runtime | Single HTML + ArcGIS Maps SDK 4.34 CDN |
+| Backend / DB / Auth | None |
+| Analytics | Browser-side exploratory NDVI/NDMI/LST, Gi*, UTFVI |
+| Official GIS | Live CGIS + national inventory search |
+| Research products | Import-only GeoJSON attributes |
+| Hosting | Local file or static demo |
 
-**What V18 already proves well**
+### `growagov` (decision: reuse as-is)
 
-- Credible 2D/3D geospatial workspace UX (Layers, Bounds, Time, Display, Data)
-- National inventory browsing against official CGIS services
-- Thematic projection onto the Esri city scene, persistent building edges, mobile profiles
-- Schema hooks for the exact research attributes the tender requires
+| Asset | Already present | CityView use |
+|---|---|---|
+| Supabase Auth | Yes | Earthna login (invite-only) |
+| `profiles` | Yes | User profile / locale |
+| `organizations` | Yes | Org `Earthna` (slug `earthna`) |
+| `user_organization_members` | Yes | Membership + role |
+| `organization_invitations` | Yes | Invite flow for Earthna staff |
+| `role_definitions` | Yes | Add CityView domain roles |
+| `platform_admins` | Yes | Growa operators |
+| `audit_logs` | Yes | Login/export/publish audit |
+| `shared_layers` | Stub | Optional catalogue bridge — prefer `earthna.*` |
+| PostGIS | Available, **not installed** | Enable in schema `extensions` |
+| Storage | Project storage | Buckets `earthna-*` |
+| Next.js Growa Gov | External app | Host `/cityview` module |
 
-**What V18 explicitly is not**
+**Hard decision:** do **not** create `earthna-cityview` as a new Supabase project. All Auth, RLS, Storage and CityView tables live on **`growagov`**, isolated in schema `earthna` and org membership.
 
-- A validated 1 m Doha green-space inventory
-- A 10-year UHI / connectivity science product
-- An authenticated Earthna tenant with 6-month operational access
-- A reproducible server-side EO pipeline or CityView commercial platform integration
+> Hygiene on `growagov` (tracked, not auto-fixed here): several `public` tables still have RLS disabled (`shared_layers`, commercial tables, …). CityView tables must ship with RLS + tight grants from day one; remediate shared gov tables as a parallel hardening task.
 
 ---
 
 ## 2. What “product” means for this tender
 
-The SOW / BOQ requires five product lines, not a prettier demo:
-
-1. **Global spotting / national framing** — green-area fraction, seasonal NDVI, national LST hotspots, land-use context
-2. **Doha 1 m inventory** — polygons + three satellite typologies (linear connectors, wide green axes, networked green)
-3. **Per-polygon science pack** — physiognomy, water-use signature, vegetation type, canopy, historic change, biomass/carbon proxy, cooling delta, dPC / MESH / patch density, full UHI stack
-4. **CityView viewer + Phase 1 dashboard + 6 months access**
-5. **Methodology + Phase 1 report**
-
-V18 covers only the interactive shell and live-service previews for parts of (1) and (4). The product is complete when (2)–(5) are generated, versioned, hosted, and accepted.
+1. National framing scan  
+2. Doha 1 m inventory + three typologies  
+3. Per-polygon science + UHI + connectivity  
+4. CityView-equivalent viewer + dashboards + **6 months access**  
+5. Methodology + Phase 1 report  
 
 ---
 
-## 3. Target architecture
-
-Separate **three planes**. Do not keep growing the HTML monolith.
+## 3. Platform architecture on `growagov`
 
 ```text
-┌────────────────────────────────────────────────────────────┐
-│  A. Product app (Growa Next.js tenant)                     │
-│     Auth · RBAC · CityView-equivalent workspace · dashboards│
-└───────────────▲───────────────────────────────▲────────────┘
-                │ secured APIs / services       │
-┌───────────────┴──────────────┐  ┌─────────────┴────────────┐
-│  B. Geospatial data platform │  │  C. EO / research workers │
-│  PostGIS inventory           │  │  VHR 1 m segmentation     │
-│  COG / tile services         │◄─│  10y LST / NDVI stacks    │
-│  Feature / Scene layers      │  │  connectivity + UHI jobs  │
-│  Provenance + quality flags  │  │  reproducible artifacts   │
-└──────────────────────────────┘  └──────────────────────────┘
+ Clients (Earthna / Growa)
+            │
+            ▼
+ Next.js Growa Gov  ──────── /cityview (V18 port) + dashboards
+ @supabase/ssr → growagov Auth cookies / getClaims()
+            │
+            ├─ JWT + RLS ──────────────────────────────┐
+            │                                          ▼
+            │                              Supabase growagov
+            │                              ├ Auth (existing)
+            │                              ├ public.* tenancy
+            │                              │  organizations
+            │                              │  profiles
+            │                              │  user_organization_members
+            │                              │  organization_invitations
+            │                              │  role_definitions
+            │                              │  audit_logs
+            │                              │  platform_admins
+            │                              ├ earthna.* CityView data
+            │                              │  study_areas, layer_catalogue
+            │                              │  product_releases, green_spaces
+            │                              │  attributes, uhi_*, export_jobs
+            │                              │  access_windows
+            │                              ├ Storage earthna-cog|packages|reports
+            │                              └ Vault / Edge Functions
+            │
+            └─ service_role (server only) → Esri token proxy, EO writes
+                                            Python/GEE/Azure workers
+            │
+            ▼
+ External: Esri WebScene / Imagery · CGIS FeatureLayers
 ```
 
-### A. Product app
+### 3.1 Application — CityView inside Growa Gov
 
-- Integrate the V18 workspace into the existing Growa Qatar Gov / Next.js platform.
-- Server-managed Esri credentials; never embed unrestricted keys in public HTML.
-- Earthna tenant: login, role-based layer access, audit of exports, session policy.
-- Phase 1 dashboard pack: national framing KPIs, Doha inventory summary, district cooling, top-200 polygons, source/provenance panels.
-- Operational hosting for **6 months after final report**, with monitoring and support runbook.
-
-### B. Data platform
-
-- **PostGIS** as system of record for green-space polygons and attributes.
-- Distinguish entity types that V18 already warns about:
-  - legal/cadastral parcel ≠ mapped vegetation patch ≠ planned green zone ≠ named landmark point
-- Object storage for source imagery and derived COGs; XYZ/PMTiles or ArcGIS image services for display.
-- Publish queryable FeatureLayers / SceneLayers with precomputed `YEAR` / `SEASON` fields (V18 settings already anticipate this).
-- Documented read APIs for inventory search, geometry, stats, authorized bulk export (>12k records).
-
-### C. Research workers
-
-Move every scientifically claimed metric out of the browser:
-
-| Product | Browser preview (V18) | Production worker |
-|---|---|---|
-| Green inventory 1 m | Official CGIS polygons + GeoJSON import | Licensed VHR + GeoAI segmentation + independent validation |
-| Typology / physiognomy / water signature | Display if imported | Satellite-defensible classifiers with documented rules |
-| NDVI / NDMI / land cover | Live Esri imagery windows | Harmonized composites, cloud/shadow masks, provenance |
-| LST / Gi* / UTFVI | Exploratory local math | 10-year stack, significance, district and top-200 cooling |
-| Connectivity | `dpc_pct` import only | dPC, MESH, patch density under approved ecological assumptions |
-| Display SR | Cubic B-spline up to 8× | Keep as visualization only; never label as measurement |
-
-Recommended stack options already named in the README: Python, Google Earth Engine, Azure workers, PostGIS, cloud object storage.
-
----
-
-## 4. Implementation phases
-
-### P0 — Product foundations (unblock hosting & trust)
-
-1. Extract V18 into a Next.js app module (map shell, panels, inventory dialog).
-2. Add authentication, environment-based Esri/CGIS config, HTTPS deploy.
-3. Automate the README acceptance checks as a smoke suite against live services.
-4. Freeze public wording: exploratory vs validated; remove any path that can be read as research-grade when data are preview-only.
-
-**Exit criteria:** Earthna can open a private URL, sign in, and use the current live layers without local HTML or client-side secrets.
-
-### P1 — Data platform (unblock durable products)
-
-1. Design inventory schema matching V18 import properties + SOW fields.
-2. Ingest CGIS baselines as reference layers (not as the 1 m product).
-3. Stand up PostGIS + object storage + publishing pipeline for Feature/Scene services.
-4. Replace browser export limits with authorized server batch export.
-
-**Exit criteria:** Viewer reads inventory and rasters from Growa-controlled services, not only ad-hoc live mosaics.
-
-### P2 — EO / research production (unblock tender science)
-
-1. Lock licensed 1 m imagery and official Doha AOI (replace the preliminary metro rectangle).
-2. Produce Doha polygon inventory + three typologies; QA against field/independent sample.
-3. Build national framing products and the 10-year UHI pack.
-4. Compute per-polygon attributes and ecological indices; attach quality/uncertainty flags.
-5. Precompute building-context fields into an authorized SceneLayer where 3D tint is required.
-
-**Exit criteria:** Every SOW science bullet has a versioned artifact with methodology reference; viewer modes switch from `IMPORT` stubs to published products.
-
-### P3 — Tender delivery package
-
-1. CityView-equivalent tenant + Phase 1 dashboards.
-2. Methodology document + Phase 1 report (findings, spatial insights, policy implications).
-3. SAT, training, warranty/access plan for 6 months post-report.
-4. Written client confirmation that Growa’s viewer is accepted as CityView equivalent **or** integration onto the client’s CityView tenant.
-
-**Exit criteria:** BOQ lines can be marked delivered with evidence packs, not demos.
-
----
-
-## 5. Decisions that must be closed early
-
-| Decision | Why it blocks productization |
+| Concern | Choice |
 |---|---|
-| CityView equivalence vs native CityView tenant | BOQ explicitly names CityView; V18 is a Growa viewer |
-| VHR / CGIS / Esri commercial licenses | 1 m inventory and 3D reuse are rights-bound |
-| Official Doha metropolitan AOI | All metro KPIs are wrong if the rectangle stays preliminary |
-| Inventory data model & typology rules | UI already expects properties the pipeline must generate |
-| Where compute runs (GEE vs Azure vs hybrid) | Determines cost, reproducibility, and IP posture |
-| Acceptance metrics for 1 m inventory | Without accuracy targets, “complete” is undefined |
+| App | Growa Qatar Gov Next.js — route group `/cityview` |
+| Map | ArcGIS Maps SDK (V18 SceneView workspace) |
+| Supabase project | **`growagov` only** (`NEXT_PUBLIC_SUPABASE_URL` already gov) |
+| Auth SSR | `@supabase/ssr`; middleware refreshes with **`getClaims()`** |
+| Secrets | Esri/CGIS keys in Vercel env + Vault — never public |
+| Navigation | Reuse Growa Gov shell; CityView appears only if user is member of org `earthna` (or platform admin) |
 
----
+### 3.2 Login & tenancy (reuse growagov)
 
-## 6. Mapping V18 code → product modules
+**Bootstrap**
 
-Keep these responsibilities; relocate them:
+1. Ensure org row: `organizations.slug = 'earthna'` (name Earthna / QF as agreed).  
+2. Invite users via existing `organization_invitations` (email + role + expiry).  
+3. On accept → `user_organization_members` with CityView role.  
+4. Disable public signup; Earthna is invite-only like other gov tenants.
 
-| V18 identifier | Product home |
+**Login UX**
+
+| Method | When |
 |---|---|
-| `connect`, SceneView, projection, edges, cartography | Client map SDK package |
-| `GOV*`, `INV*` | Client against Growa Feature services + thin BFF for large exports |
-| `fetchRaster`, `stats`, `derive`, `reconstruct*` | Workers + precomputed tiles; client keeps legend/display only |
-| `geoRenderer` / import modes | Primary path = published inventory service; import remains admin/QA tool |
-| Settings API key / scene fields | Server env + org identity; SceneLayer field templates stay |
-| Brand / responsive shell | Growa design system in Next.js |
+| Magic link / OTP email | Default for Earthna researchers |
+| Password | Optional for Growa staff already on gov |
+| SSO (SAML/OIDC) | Later if QF mandates — same `growagov` Auth |
+
+**Session**
+
+- Cookie session shared with Growa Gov (one login → gov + CityView).  
+- Authorize with verified claims + DB membership — not `user_metadata`.  
+- `platform_admins` bypass org gate for Growa support, still audited.
+
+**Roles** — extend `role_definitions` with `domain = 'cityview'` (examples):
+
+| `role_key` | Capabilities |
+|---|---|
+| `cityview_viewer` | Read published layers / dashboards / inventory |
+| `cityview_analyst` | + exports + QA GeoJSON upload |
+| `cityview_editor` | + publish `product_releases`, manage catalogue |
+| `cityview_org_admin` | + invites, access window, member roles |
+
+Membership `user_organization_members.role` references these keys (same pattern as existing gov roles).
+
+**6-month access window (SOW)**
+
+```text
+earthna.access_windows (
+  organization_id → public.organizations,
+  starts_at, ends_at, status, notes
+)
+```
+
+Enforce in **both** Next.js middleware and RLS (`earthna` policies check active window for non-admins).
+
+### 3.3 Schema layout on the same database
+
+Keep gov CRM/ops tables in `public`. Put research/CityView data in **`earthna`**:
+
+```text
+earthna.study_areas
+earthna.layer_catalogue          -- ids aligned with V18 modes
+earthna.product_releases         -- versioned science packages
+earthna.green_spaces             -- PostGIS MultiPolygon 4326
+earthna.green_space_attributes   -- typology, canopy, water_signature, …
+earthna.district_stats
+earthna.uhi_products             -- metadata → Storage paths
+earthna.connectivity_metrics
+earthna.building_context         -- SceneLayer field references
+earthna.export_jobs
+earthna.access_windows
+```
+
+**RLS rules**
+
+- RLS on every `earthna` table exposed to the API.  
+- `TO authenticated` + membership in org `earthna` (join `user_organization_members`).  
+- Role checks for write/export/publish.  
+- `anon`: no access to `earthna.*`.  
+- Workers: `service_role` from Next.js/EO only.  
+- Prefer exposing `earthna` via explicit grants; do not dump raw research tables into broad `public` views without `security_invoker`.
+
+**PostGIS on growagov**
+
+```sql
+create extension if not exists postgis with schema extensions;
+```
+
+Never install PostGIS into `public` (avoids `spatial_ref_sys` Data API exposure).
+
+### 3.4 Storage buckets (same project)
+
+| Bucket | Contents | Read | Write |
+|---|---|---|---|
+| `earthna-cog` | NDVI/LST COGs | earthna members | service_role / editor |
+| `earthna-packages` | GeoJSON/GPKG exports | job owner / analyst+ | service_role |
+| `earthna-reports` | Methodology + Phase 1 report | earthna members | service_role / editor |
+
+Signed URLs minted by Route Handler / Edge Function after RLS checks.
+
+### 3.5 API surfaces
+
+| Surface | Role |
+|---|---|
+| Supabase Data API / RPC on `earthna` | Inventory search, KPIs, catalogue under RLS |
+| Growa Gov Route Handlers | Esri token mint, optional CGIS proxy, export orchestration |
+| Edge Functions (growagov) | Invites hooks, signed URLs if useful |
+| EO workers | Long jobs → write `earthna.*` + Storage via service_role |
+| Live Esri / CGIS | Reference layers; not the system of record for tender science |
+
+### 3.6 EO plane
+
+Browser previews stay exploratory. Validated 1 m inventory, 10y UHI, connectivity, national framing run in workers and land as `earthna.product_releases`. Viewer switches catalogue entries from `preview` → `validated`.
 
 ---
 
-## 7. First technical move (recommended)
+## 4. User journeys (growagov-native)
 
-Do **not** add more science features to the HTML file.
-
-1. Scaffold `apps/cityview` in the Growa platform and port the V18 UI shell.
-2. Freeze `docs/inventory-schema.md` from the SOW + V18 GeoJSON properties.
-3. Run a **pilot AOI** (e.g. West Bay / Aspire) through a minimal EO job that outputs:
-   - validated polygons GeoJSON with typology + canopy + cooling placeholders
-   - one COG LST/NDVI pair
-4. Point the product viewer at those artifacts.
-
-That converts V18 from “the product” into “the client of the product,” which is the only path that can meet the tender without overselling browser previews.
+1. Growa admin (or `cityview_org_admin`) invites `user@earthna…` into org `earthna` with role `cityview_analyst`.  
+2. User opens magic link → existing Growa Gov Auth session.  
+3. Middleware: `getClaims()` → membership of `earthna` + active `access_windows` → allow `/cityview`.  
+4. Map loads with server-minted Esri token; inventory via `earthna` RPC; rasters via signed COG / Esri imagery.  
+5. Export → `earthna.export_jobs` → worker → Storage package → signed download + `audit_logs`.  
+6. Window expiry → middleware/RLS deny; admin extends `access_windows` without redeploy.
 
 ---
 
-## 8. Success definition
+## 5. Implementation phases
 
-CityView is a product when all of the following are true:
+### P0 — growagov foundations + locked CityView shell
 
-- Earthna users access a secured tenant for the contracted period
-- Doha 1 m inventory and national framing products are versioned, licensed, and documented
-- UHI, connectivity and per-polygon metrics are reproducible outside the browser
-- Exports and dashboards carry provenance, not `EXPLORATORY_NOT_VALIDATED` as the only label
-- Client acceptance (SAT) covers science, platform and support — not only a visual demo
+1. Enable PostGIS in `extensions` on `growagov`.  
+2. Create schema `earthna` + `access_windows` + empty catalogue tables.  
+3. Upsert org `earthna`; add CityView rows to `role_definitions`.  
+4. Storage buckets + RLS policies.  
+5. Next.js `/cityview` behind existing Auth; port V18 UI.  
+6. Smoke: invite → login → membership gate → scene load.
 
-Until then, V18 remains a high-value **prototype and UX reference**, correctly labeled as such in the README.
+**Exit:** Earthna user signs into Growa Gov and opens CityView with live layers — no local HTML.
+
+### P1 — Data platform in `earthna.*`
+
+1. `green_spaces` + attributes + GIST indexes.  
+2. RPC inventory search/fly-to (replace client-only index).  
+3. `export_jobs` + package bucket.  
+4. Esri token Route Handler.
+
+**Exit:** Viewer reads Growa-controlled vectors under org RLS.
+
+### P2 — EO → publish into growagov
+
+1. Workers write validated products into `earthna` + COG buckets.  
+2. Dashboard SQL views / materialized summaries.  
+3. SceneLayer field publish where needed.  
+4. Quality flags in UI.
+
+**Exit:** SOW science bullets are versioned DB/Storage artifacts.
+
+### P3 — Delivery & 6-month ops
+
+1. Access window automation, SAT, training.  
+2. Reports in `earthna-reports`.  
+3. Written CityView equivalence acceptance.  
+4. Support on shared Growa Gov / growagov ops.
+
+---
+
+## 6. Decisions (updated)
+
+| Topic | Decision |
+|---|---|
+| Supabase project | **`growagov` only** |
+| Isolation | Schema `earthna` + org slug `earthna` |
+| Auth | Existing Growa Gov Auth / invitations |
+| New Supabase project | **Rejected** |
+| CityView vs native CityView product | Still needs written client acceptance |
+| VHR / Esri / CGIS licenses | Still blockers for P2 |
+| Official Doha AOI | Still required |
+| Raster serving | Hybrid COG (Storage) + Esri where licensed |
+
+---
+
+## 7. V18 → growagov modules
+
+| V18 | Home |
+|---|---|
+| HTML shell | Growa Gov `/cityview` |
+| Scene / edges / projection | Client map package + Esri token handler |
+| `GOV*` / `INV*` | `earthna` RPC + optional live CGIS |
+| Raster stats / derive | EO workers → Storage / `earthna` |
+| GeoJSON import | Analyst upload → stage in `earthna` |
+| API key settings UI | Removed from client; server env |
+| Export | `earthna.export_jobs` + Storage |
+| Brand | Existing Growa Gov design system |
+
+---
+
+## 8. First technical move
+
+1. On **`growagov`**: enable PostGIS (`extensions`), create schema `earthna`, org `earthna`, CityView roles.  
+2. Add `/cityview` to Growa Gov with membership gate.  
+3. Port V18 UI behind that gate.  
+4. Freeze inventory schema; create empty `earthna.green_spaces`.  
+5. Pilot AOI package into `earthna-packages` and open it in the viewer.
+
+Do not grow the HTML monolith; do not spin a second Supabase project.
+
+---
+
+## 9. Success definition
+
+- Earthna users authenticate on **growagov** / Growa Gov and reach CityView  
+- RLS isolates `earthna.*` by org membership, role and access window  
+- Research products versioned in `earthna` + Storage  
+- 6-month access operable without a separate IdP/DB  
+- SAT covers science + shared platform ops  
+
+Until then, V18 remains the UX reference prototype.
