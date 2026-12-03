@@ -292,8 +292,8 @@ export function Workspace({
                 Black roads, parks &amp; water edges
               </label>
               <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
-                Ground plane is clear satellite imagery. Building shadows follow sun lighting. Edge
-                lines are black strokes only so they do not wash out the basemap.
+                Ground plane is Microsoft Planetary Computer Sentinel-2. Intelligence layers also
+                come from Planetary Computer mosaics. Edge lines are black strokes only.
               </p>
             </div>
           )}
@@ -406,7 +406,7 @@ export function Workspace({
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Basemap</dt>
-              <dd style={{ margin: 0 }}>Satellite</dd>
+              <dd style={{ margin: 0 }}>Planetary Computer</dd>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Time</dt>
@@ -427,8 +427,9 @@ export function Workspace({
         <div style={{ padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Scientific boundary</div>
           <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.5 }}>
-            Each layer applies its own CGIS filter or imagery raster function. Hotspot / UTFVI are
-            thermal previews on LST until validated earthna products are published.
+            Official CGIS layers use Qatar GIS. Satellite observation and thermal intelligence use
+            Microsoft Planetary Computer mosaics (Sentinel-2, IO LULC, Landsat). Hotspot / UTFVI are
+            LST previews until validated earthna products are published.
           </p>
         </div>
       </aside>

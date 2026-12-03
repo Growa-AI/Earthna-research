@@ -156,44 +156,48 @@ export const MODE_GOV_KEYS: Record<string, string[]> = {
   gov_zone: ["zone"],
 };
 
+/**
+ * Metadata for intelligence modes — tiles are resolved at runtime via
+ * Microsoft Planetary Computer (`src/lib/planetary/computer.ts`), not these URLs.
+ */
 export const LIVE_IMAGERY: Record<
   string,
   { url: string; title: string; opacity?: number }
 > = {
   landcover: {
-    url: "https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer",
-    title: "Sentinel-2 10 m land cover",
-    opacity: 0.72,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · IO LULC annual land cover",
+    opacity: 0.92,
   },
   green: {
-    url: "https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer",
-    title: "Green vegetation screening",
-    opacity: 0.7,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · Green screening (IO LULC)",
+    opacity: 0.92,
   },
   ndvi: {
-    url: "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer",
-    title: "Sentinel-2 NDVI context",
-    opacity: 0.65,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · Sentinel-2 NDVI",
+    opacity: 0.92,
   },
   ndmi: {
-    url: "https://sentinel.arcgis.com/arcgis/rest/services/Sentinel2/ImageServer",
-    title: "Sentinel-2 moisture context",
-    opacity: 0.65,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · Sentinel-2 NDMI",
+    opacity: 0.92,
   },
   heat: {
-    url: "https://landsat.arcgis.com/arcgis/rest/services/Landsat/MS/ImageServer",
-    title: "Landsat thermal context",
-    opacity: 0.6,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · Landsat LST",
+    opacity: 0.92,
   },
   hotspot: {
-    url: "https://landsat.arcgis.com/arcgis/rest/services/Landsat/MS/ImageServer",
-    title: "Landsat hotspot context",
-    opacity: 0.6,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · Landsat thermal hotspot preview",
+    opacity: 0.92,
   },
   utfvi: {
-    url: "https://landsat.arcgis.com/arcgis/rest/services/Landsat/MS/ImageServer",
-    title: "Landsat UTFVI context",
-    opacity: 0.6,
+    url: "https://planetarycomputer.microsoft.com/api/data/v1",
+    title: "PC · Landsat UTFVI thermal preview",
+    opacity: 0.92,
   },
 };
 

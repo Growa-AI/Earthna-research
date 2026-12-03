@@ -9,7 +9,11 @@ import {
 } from "@/lib/cgis/catalog";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
-import { imagerySpecForMode } from "@/lib/esri/imagery";
+import {
+  planetaryIntelligenceLayer,
+  planetarySatelliteBasemap,
+  toArcGisTileTemplate,
+} from "@/lib/planetary/computer";
 
 type Props = {
   modeId: string;
@@ -131,7 +135,7 @@ function requireModules(names: string[]) {
           "config",
           "Camera",
           "FeatureLayer",
-          "ImageryLayer",
+          "WebTileLayer",
           "VectorTileLayer",
           "reactiveUtils",
         ];
@@ -342,7 +346,7 @@ export function CityViewMap({
           "esri/config",
           "esri/Camera",
           "esri/layers/FeatureLayer",
-          "esri/layers/ImageryLayer",
+          "esri/layers/WebTileLayer",
           "esri/layers/VectorTileLayer",
           "esri/core/reactiveUtils",
         ]);
@@ -355,15 +359,19 @@ export function CityViewMap({
         await map.load();
         if (cancelled) return;
 
-        // Clear satellite under the 3D city.
-        try {
-          map.basemap =
-            typeof arc.Basemap?.fromId === "function"
-              ? arc.Basemap.fromId(ESRI.satelliteBasemap)
-              : ESRI.satelliteBasemap;
-        } catch {
-          map.basemap = "satellite";
-        }
+        // Ground under 3D city: Microsoft Planetary Computer Sentinel-2 mosaic.
+        setStatus("Loading Planetary Computer Sentinel-2…");
+        const pcBase = await planetarySatelliteBasemap(year, season);
+        if (cancelled) return;
+        const pcLayer = new arc.WebTileLayer({
+          urlTemplate: toArcGisTileTemplate(pcBase.tileTemplate),
+          title: pcBase.title,
+          copyright: pcBase.copyright,
+        });
+        map.basemap = new arc.Basemap({
+          baseLayers: [pcLayer],
+          title: "Microsoft Planetary Computer",
+        });
 
         const cam = CAMERAS.westbay;
         const view = new arc.SceneView({
@@ -432,7 +440,7 @@ export function CityViewMap({
         };
 
         setStatus(
-          `Doha 3D · West Bay · satellite ground · ${buildings.length} building layer(s)`,
+          `Doha 3D · West Bay · Planetary Computer S2 · ${buildings.length} building layer(s)`,
         );
         setError(null);
         setReady(true);
@@ -602,13 +610,13 @@ export function CityViewMap({
         // No thematic layer: restore satellite + edges.
         showSatelliteBasemap(e, groundEdges);
         applyBuildingEdges(e, buildingEdges, edgeWidth);
-        setStatus("Original 3D city · satellite ground · black building edges");
+        setStatus("Original 3D city · Planetary Computer ground · black building edges");
         return;
       }
 
       const govKeys = MODE_GOV_KEYS[modeId];
       if (govKeys?.length) {
-        // CGIS polygons drape over satellite — keep imagery visible.
+        // CGIS polygons drape over Planetary Computer imagery — keep it visible.
         showSatelliteBasemap(e, groundEdges);
         setStatus(`Loading CGIS · ${modeId}…`);
         const wanted = new Set(govKeys);
@@ -671,47 +679,40 @@ export function CityViewMap({
         return;
       }
 
-      const live = imagerySpecForMode(modeId, year, season);
-      if (live) {
-        setStatus(`Loading ${live.title}…`);
-        try {
-          // Intelligence rasters need the satellite basemap hidden or they wash out.
-          hideSatelliteBasemap(e);
-          const layer = new arc.ImageryLayer({
-            url: live.url,
-            title: live.title,
-            // Near-opaque once satellite is off so classes/ramps stay readable.
-            opacity: Math.max(op, live.opacity ?? 0.85, 0.9),
-            visible: true,
-            rasterFunction: live.rasterFunction,
-            mosaicRule: live.mosaicRule,
-            listMode: "hide",
-          });
-          await layer.load();
-          if (cancelled || rev !== e.modeRev) {
-            layer.destroy();
-            showSatelliteBasemap(e, groundEdges);
-            return;
-          }
-          map.add(layer);
-          e.overlay = layer;
-          applyBuildingEdges(e, buildingEdges, edgeWidth);
-          setStatus(`${live.title} · satellite hidden`);
-        } catch (err) {
+      // Intelligence from Microsoft Planetary Computer mosaics (not Esri ImageServer).
+      try {
+        const live = await planetaryIntelligenceLayer(modeId, year, season);
+        if (!live) {
           showSatelliteBasemap(e, groundEdges);
-          if (!cancelled && rev === e.modeRev) {
-            setStatus(
-              `Imagery unavailable · ${err instanceof Error ? err.message : "error"}`,
-            );
-          }
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
+          setStatus(`Mode ${modeId} · awaiting published earthna product`);
+          return;
         }
-        return;
+        if (cancelled || rev !== e.modeRev) return;
+        setStatus(`Loading ${live.title}…`);
+        // Hide PC true-colour basemap so the intelligence mosaic reads clearly.
+        hideSatelliteBasemap(e);
+        const layer = new arc.WebTileLayer({
+          urlTemplate: toArcGisTileTemplate(live.tileTemplate),
+          title: live.title,
+          copyright: live.copyright,
+          opacity: Math.max(op, live.opacity ?? 0.9),
+          listMode: "hide",
+        });
+        map.add(layer);
+        e.overlay = layer;
+        applyBuildingEdges(e, buildingEdges, edgeWidth);
+        if (!cancelled && rev === e.modeRev) {
+          setStatus(`${live.title} · basemap hidden`);
+        }
+      } catch (err) {
+        showSatelliteBasemap(e, groundEdges);
+        if (!cancelled && rev === e.modeRev) {
+          setStatus(
+            `Planetary Computer unavailable · ${err instanceof Error ? err.message : "error"}`,
+          );
+        }
       }
-
-      // Non-imagery modes (products pending): keep satellite.
-      showSatelliteBasemap(e, groundEdges);
-      applyBuildingEdges(e, buildingEdges, edgeWidth);
-      setStatus(`Mode ${modeId} · awaiting published earthna product`);
     }
 
     applyMode();
