@@ -67,8 +67,11 @@ Open http://localhost:3000
 ### Real tenant access
 
 1. User must exist in growagov Auth.
-2. Membership in org slug `earthna` with a `cityview_*` role.
+2. Membership in org slug `earthna` with a `cityview_*` role
+   (`user_organization_members.role` ∈ `cityview_viewer|analyst|editor|org_admin`, `status = active`).
 3. Active row in `earthna.access_windows`.
+
+If you can sign in but see “not a member of the Earthna organization”, insert a membership row for your `auth.users.id` against org `earthna` (CityView roles must be allowed by `user_organization_members_role_check`).
 
 ## Database
 
