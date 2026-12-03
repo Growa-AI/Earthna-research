@@ -27,6 +27,25 @@ Usable Next.js product workspace for Earthna, backed by Supabase project **growa
 | `/api/inventory/search` | Inventory RPC |
 | `/api/export` | Queue export job |
 
+## Vercel environment variables
+
+Create these in the Vercel project → **Settings → Environment Variables** (Production + Preview).
+
+| Name | Required | Where to get it | Notes |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | **Yes** | Supabase → Project Settings → API → Project URL | For growagov: `https://qczaynvalytoqesfwdue.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Yes** | Supabase → API → `anon` **public** key (or publishable key) | Safe for browser; still protect with RLS |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Yes** (for exports/admin writes) | Supabase → API → `service_role` **secret** | **Server only.** Never `NEXT_PUBLIC_`. Needed for `/api/export` persistence + privileged writes |
+| `NEXT_PUBLIC_APP_URL` | **Yes** | Your Vercel URL, e.g. `https://cityview.vercel.app` | Used for magic-link redirect base / absolute links |
+| `NEXT_PUBLIC_APP_NAME` | No | — | Default `Growa CityView` |
+| `ARCGIS_WEBSCENE_ID` | No | ArcGIS item id | Default already set: `789e93843c704ba3a1fa7a84d59bc5c7` |
+| `ESRI_API_KEY` | No | [developers.arcgis.com](https://developers.arcgis.com/) → API keys | Only if private/quota-limited Esri content; public WebScene often works without it |
+| `DEMO_MODE` | No | — | Must be `false` (or unset) in production |
+
+**You do not create an Esri key unless you need it.** Same as the HTML prototype.
+
+Also in Supabase Auth → URL configuration, add the Vercel domain to **Redirect URLs**, e.g. `https://YOUR_DOMAIN/auth/callback`.
+
 ## Local run
 
 ```bash
