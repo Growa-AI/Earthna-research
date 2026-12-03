@@ -100,7 +100,7 @@ export function stylizeTopo(
   const roadRE = /road|street|highway|motorway|transportation|bridge|tunnel|interchange|ramp/;
   const pathRE = /path|trail|pedestrian|walkway|footway|cycleway|sidewalk/;
   const parkRE =
-    /park|garden|recreat|golf|cemetery|playground|sports? field|forest|woodland|vegetation|grass/;
+    /park|garden|recreat|golf|cemetery|playground|sports? field|forest|woodland|vegetation|grass|green|open.?space|nature|reserve|mangrove/;
   const landRE = /land[ _-]?(use|cover)|landuse|landcover|airport|runway|urban area/;
   const waterRE = /water|river|stream|lake|ocean|marine|coast|shore|canal|reservoir/;
   const minorRE = /local|minor|residential|service|alley|unclassified|small road|tertiary|track/;
@@ -122,7 +122,7 @@ export function stylizeTopo(
     l.paint = l.paint || {};
     l.layout = l.layout || {};
 
-    // Over satellite: keep imagery fully readable — only black line edges, no fills/labels.
+    // Over satellite: keep imagery fully readable — black line edges, no opaque fills/labels.
     if (opts?.overSatellite) {
       if (l.type === "background") {
         l.paint["background-opacity"] = 0;
@@ -135,11 +135,39 @@ export function stylizeTopo(
         continue;
       }
       if (l.type === "fill" || l.type === "fill-extrusion") {
-        // Park/water/land fills wash out satellite; keep only a thin outline via line layers.
+        const isPark = parkRE.test(k);
+        const isWater = waterRE.test(k);
+        if (isPark || isWater) {
+          // Transparent fill + black outline so parks/green (and water) get a thin stroke.
+          l.layout.visibility = "visible";
+          l.paint["fill-opacity"] = 0;
+          l.paint["fill-outline-color"] = ink;
+          l.paint["fill-antialias"] = true;
+          if (isPark) counts.parks++;
+          else counts.water++;
+          rows.push(l);
+          // Thicker polygon stroke (fill-outline is ~1px); line layer on same source-layer.
+          const ring = copyJSON(l);
+          ring.id = `growa-park-ring/${l.id || counts.parks}`;
+          ring.type = "line";
+          ring.paint = {
+            "line-color": ink,
+            "line-opacity": 1,
+            "line-width": Math.max(1.1, width * 0.85),
+          };
+          ring.layout = {
+            visibility: "visible",
+            "line-join": "round",
+            "line-cap": "round",
+          };
+          delete (ring as { "fill-extrusion-height"?: unknown })[
+            "fill-extrusion-height"
+          ];
+          rows.push(ring);
+          continue;
+        }
         l.layout.visibility = "none";
-        if (parkRE.test(k)) counts.parks++;
-        else if (waterRE.test(k)) counts.water++;
-        else if (landRE.test(k)) counts.land++;
+        if (landRE.test(k)) counts.land++;
         rows.push(l);
         continue;
       }

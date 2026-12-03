@@ -289,7 +289,7 @@ export function Workspace({
                   checked={groundEdges}
                   onChange={(e) => setGroundEdges(e.target.checked)}
                 />
-                Black roads, parks &amp; water edges
+                Black roads, park/green outlines &amp; water edges
               </label>
               <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
                 Ground plane stays Esri satellite (slightly visible). PC intelligence uses

@@ -268,33 +268,55 @@ function applyBuildingEdges(eng: Engine, enabled: boolean, widthPx: number) {
   return eng.buildings.length;
 }
 
-function govSymbol(color: string, outline = false) {
+const GREEN_KEYS = new Set([
+  "parks",
+  "playing",
+  "vegetation",
+  "mangrove",
+  "landscape",
+  "landparks",
+  "protected",
+  "recreation",
+  "agriculture",
+  "farms",
+  "sports",
+  "zoningGreen",
+]);
+
+function govSymbol(color: string, opts?: { outlineOnly?: boolean; blackRing?: boolean }) {
+  const blackRing = !!opts?.blackRing;
+  const outlineOnly = !!opts?.outlineOnly;
   return {
     type: "simple-fill",
     // Higher fill alpha so successive CGIS modes are visually distinct over satellite.
-    color: outline ? [0, 0, 0, 0] : hexToRgba(color, 0.72),
+    color: outlineOnly ? [0, 0, 0, 0] : hexToRgba(color, blackRing ? 0.55 : 0.72),
     outline: {
-      color: outline ? hexToRgba(color, 1) : [17, 30, 19, 1],
-      width: outline ? 1.4 : 0.9,
+      // Thin black stroke around parks / green areas.
+      color: blackRing ? [17, 17, 17, 1] : outlineOnly ? hexToRgba(color, 1) : [17, 30, 19, 1],
+      width: blackRing ? 1.8 : outlineOnly ? 1.4 : 0.9,
     },
   };
 }
 
 function govRenderer(key: string) {
   const c = GOVCAT[key];
+  const blackRing = GREEN_KEYS.has(key);
   if (c.classes && c.classField) {
     return {
       type: "unique-value",
       field: c.classField,
-      defaultSymbol: govSymbol(c.color),
+      defaultSymbol: govSymbol(c.color, { blackRing }),
       uniqueValueInfos: c.classes.map(([value, label, color]) => ({
         value,
         label,
-        symbol: govSymbol(color),
+        symbol: govSymbol(color, { blackRing }),
       })),
     };
   }
-  return { type: "simple", symbol: govSymbol(c.color, !!c.outline) };
+  return {
+    type: "simple",
+    symbol: govSymbol(c.color, { outlineOnly: !!c.outline, blackRing }),
+  };
 }
 
 export function CityViewMap({
