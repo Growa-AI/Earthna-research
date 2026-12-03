@@ -53,7 +53,8 @@
 }
 
 :root {
-  --font-core: var(--font-growa), "DM Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-growa: "DM Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-core: var(--font-growa);
   --fw-light: 300;
   --fw-regular: 400;
   --fw-medium: 500;
