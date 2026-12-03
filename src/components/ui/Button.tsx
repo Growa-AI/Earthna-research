@@ -5,9 +5,17 @@ type Props = {
   href?: string;
   onClick?: () => void;
   type?: "button" | "submit";
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "outline" | "accent";
   disabled?: boolean;
   className?: string;
+};
+
+const VARIANT_CLASS: Record<NonNullable<Props["variant"]>, string> = {
+  primary: "g-btn g-btn--primary",
+  secondary: "g-btn g-btn--secondary",
+  ghost: "g-btn g-btn--ghost",
+  outline: "g-btn g-btn--outline",
+  accent: "g-btn g-btn--accent",
 };
 
 export function Button({
@@ -19,42 +27,38 @@ export function Button({
   disabled,
   className,
 }: Props) {
-  const base: React.CSSProperties = {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderRadius: 8,
-    padding: "10px 14px",
-    fontWeight: 650,
-    border: "1px solid var(--border)",
-    cursor: disabled ? "not-allowed" : "pointer",
-    opacity: disabled ? 0.55 : 1,
+  const cls = [VARIANT_CLASS[variant], className].filter(Boolean).join(" ");
+  const style: React.CSSProperties = {
+    height: 40,
+    padding: "0 20px",
+    fontSize: 14,
+    lineHeight: 1.2,
   };
-  const styles: Record<string, React.CSSProperties> = {
-    primary: {
-      ...base,
-      background: "var(--sage)",
-      borderColor: "var(--sage)",
-      color: "#fff",
-    },
-    secondary: { ...base, background: "#fff", color: "var(--ink)" },
-    ghost: { ...base, background: "transparent", borderColor: "transparent" },
-  };
+
   if (href) {
     return (
-      <Link href={href} style={styles[variant]} className={className}>
+      <Link
+        href={href}
+        className={cls}
+        style={{
+          ...style,
+          pointerEvents: disabled ? "none" : undefined,
+          opacity: disabled ? 0.4 : undefined,
+        }}
+        aria-disabled={disabled || undefined}
+      >
         {children}
       </Link>
     );
   }
+
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      style={styles[variant]}
-      className={className}
+      className={cls}
+      style={style}
     >
       {children}
     </button>

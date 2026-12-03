@@ -34,26 +34,37 @@ export function AppShell({
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <header
         style={{
-          height: 64,
+          height: "var(--top-bar-height)",
           display: "flex",
           alignItems: "center",
-          gap: 18,
-          padding: "0 20px",
-          background: "#fff",
-          borderBottom: "1px solid var(--border)",
+          gap: 20,
+          padding: "0 var(--main-pad)",
+          background: "var(--growa-white)",
+          borderBottom: "1px solid var(--border-subtle)",
           position: "sticky",
           top: 0,
           zIndex: 40,
         }}
       >
-        <Link href="/cityview" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Logo />
-          <div>
-            <div style={{ fontWeight: 800, letterSpacing: 1.4, color: "#216341" }}>GROWA</div>
-            <div style={{ fontSize: 11, color: "var(--muted)" }}>CityView · Earthna</div>
-          </div>
+        <Link
+          href="/cityview"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            color: "var(--growa-ink)",
+            flexShrink: 0,
+          }}
+        >
+          <Logo style={{ height: 22, width: "auto" }} />
+          <span
+            className="growa-eyebrow"
+            style={{ color: "var(--text-secondary)", whiteSpace: "nowrap" }}
+          >
+            CityView · Earthna
+          </span>
         </Link>
-        <nav style={{ display: "flex", gap: 4, marginLeft: 18, flexWrap: "wrap" }}>
+        <nav style={{ display: "flex", gap: 2, marginLeft: 8, flexWrap: "wrap" }}>
           {NAV.map((item) => {
             const active = pathname === item.href || pathname.startsWith(item.href + "/");
             return (
@@ -61,12 +72,13 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 style={{
-                  padding: "8px 11px",
-                  borderRadius: 8,
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-pill)",
                   fontSize: 13,
-                  fontWeight: 650,
-                  background: active ? "#edf4ee" : "transparent",
-                  color: active ? "#216341" : "var(--muted)",
+                  fontWeight: "var(--fw-medium)" as unknown as number,
+                  background: active ? "var(--growa-cream)" : "transparent",
+                  color: active ? "var(--growa-ink)" : "var(--text-secondary)",
+                  transition: "background-color var(--dur-fast) var(--ease-brand)",
                 }}
               >
                 {item.label}
@@ -77,19 +89,9 @@ export function AppShell({
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
           {demo && <Badge tone="warn">DEMO MODE</Badge>}
           {access.role && <Badge tone="info">{access.role.replace("cityview_", "")}</Badge>}
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>{email}</span>
+          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{email}</span>
           <form action="/auth/signout" method="post">
-            <button
-              type="submit"
-              style={{
-                border: "1px solid var(--border)",
-                background: "#fff",
-                borderRadius: 8,
-                padding: "7px 10px",
-                fontWeight: 650,
-                cursor: "pointer",
-              }}
-            >
+            <button type="submit" className="g-btn g-btn--ghost" style={{ height: 36, padding: "0 14px", fontSize: 13 }}>
               Sign out
             </button>
           </form>

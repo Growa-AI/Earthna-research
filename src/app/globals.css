@@ -1,17 +1,16 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap");
-
 @import "tailwindcss";
+@import "../../styles/growa/theme.css";
 
+/* Map legacy CityView CSS vars onto official Growa tokens */
 :root {
-  --ink: #111e13;
-  --sage: #6c8952;
-  --cream: #eef4c9;
-  --muted: #65756c;
-  --border: #dde5dd;
-  --bg: #f4f7f3;
-  --panel: #ffffff;
-  --warn: #916121;
-  --danger: #8b1e1e;
+  --ink: var(--growa-ink);
+  --sage: var(--growa-sage);
+  --cream: var(--growa-cream);
+  --muted: var(--text-secondary);
+  --bg: var(--growa-stone-50);
+  --panel: var(--surface-card);
+  --warn: var(--warning);
+  --danger: var(--status-critical);
 }
 
 * {
@@ -22,9 +21,10 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  color: var(--ink);
-  background: var(--bg);
-  font-family: "DM Sans", "Segoe UI", sans-serif;
+  color: var(--text-primary);
+  background: var(--background);
+  font-family: var(--font-core);
+  -webkit-font-smoothing: antialiased;
 }
 
 a {
@@ -40,9 +40,34 @@ textarea {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--sage) 35%, white);
+  background: var(--growa-cream);
+  color: var(--growa-ink);
 }
 
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--growa-stone-300);
+  border-radius: var(--radius-pill);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--growa-stone-500);
+}
 
 @media (max-width: 960px) {
   .cityview-workspace {

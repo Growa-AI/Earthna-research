@@ -10,28 +10,39 @@ export function Card({
   return (
     <section
       style={{
-        background: "var(--panel)",
-        border: "1px solid var(--border)",
-        borderRadius: 12,
+        background: "var(--surface-card)",
+        border: "1px solid var(--border-subtle)",
+        borderRadius: "var(--radius-lg)",
         overflow: "hidden",
       }}
     >
       {(title || action) && (
         <header
+          className="g-card-testata"
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             gap: 12,
             padding: "14px 16px",
-            borderBottom: "1px solid var(--border)",
           }}
         >
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{title}</h2>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: "var(--text-body-sm)",
+              fontWeight: "var(--fw-demibold)" as unknown as number,
+              letterSpacing: "var(--ls-heading)",
+            }}
+          >
+            {title}
+          </h2>
           {action}
         </header>
       )}
-      <div style={{ padding: 16 }}>{children}</div>
+      <div className="g-card-corpo" style={{ padding: 16 }}>
+        {children}
+      </div>
     </section>
   );
 }

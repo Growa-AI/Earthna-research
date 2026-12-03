@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/Button";
@@ -7,48 +8,72 @@ export default function HomePage() {
     <div
       style={{
         minHeight: "100vh",
-        background:
-          "radial-gradient(1200px 500px at 10% -10%, #dfead6 0%, transparent 55%), radial-gradient(900px 400px at 90% 0%, #eef4c9 0%, transparent 50%), var(--bg)",
+        position: "relative",
+        background: "var(--growa-stone-50)",
+        overflow: "hidden",
       }}
     >
+      <div
+        aria-hidden
+        className="growa-square-grid"
+        style={
+          {
+            position: "absolute",
+            inset: 0,
+            opacity: 0.55,
+            "--dot-color": "var(--growa-stone-200)",
+            "--dot-step": "32px",
+            "--dot-size": "2px",
+          } as CSSProperties
+        }
+      />
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          inset: "0 0 auto 0",
+          height: "42vh",
+          background:
+            "linear-gradient(180deg, var(--growa-cream) 0%, transparent 100%)",
+          opacity: 0.55,
+          pointerEvents: "none",
+        }}
+      />
+
       <header
         style={{
-          maxWidth: 1100,
+          position: "relative",
+          maxWidth: "var(--container-max)",
           margin: "0 auto",
-          padding: "28px 24px",
+          padding: "28px var(--gutter-page)",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
         }}
       >
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <Logo size={36} />
-          <strong style={{ letterSpacing: 2, color: "#216341" }}>GROWA</strong>
-        </div>
+        <Logo style={{ height: 28, width: "auto", color: "var(--growa-ink)" }} />
         <Button href="/login" variant="secondary">
           Sign in
         </Button>
       </header>
 
-      <main style={{ maxWidth: 1100, margin: "0 auto", padding: "48px 24px 80px" }}>
-        <p
-          style={{
-            margin: 0,
-            fontSize: 12,
-            fontWeight: 800,
-            letterSpacing: 1.6,
-            textTransform: "uppercase",
-            color: "var(--sage)",
-          }}
-        >
+      <main
+        style={{
+          position: "relative",
+          maxWidth: "var(--container-max)",
+          margin: "0 auto",
+          padding: "48px var(--gutter-page) 80px",
+        }}
+      >
+        <p className="growa-eyebrow" style={{ margin: 0, color: "var(--growa-sage-700)" }}>
           Earthna · Urban Green Spaces
         </p>
         <h1
+          className="growa-figure"
           style={{
-            margin: "14px 0 0",
-            fontSize: "clamp(40px, 7vw, 72px)",
-            lineHeight: 0.95,
-            letterSpacing: -1.8,
+            margin: "16px 0 0",
+            fontSize: "var(--text-display-1)",
+            color: "var(--growa-ink)",
             maxWidth: 780,
           }}
         >
@@ -57,10 +82,10 @@ export default function HomePage() {
         <p
           style={{
             margin: "18px 0 0",
-            fontSize: 18,
-            color: "var(--muted)",
-            maxWidth: 560,
-            lineHeight: 1.5,
+            fontSize: "var(--text-subheading)",
+            color: "var(--text-secondary)",
+            maxWidth: "var(--measure-narrow)",
+            lineHeight: "var(--lh-body)",
           }}
         >
           National GIS inventory, environmental intelligence and research products for Qatar —
@@ -68,17 +93,18 @@ export default function HomePage() {
         </p>
         <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
           <Button href="/login">Enter workspace</Button>
-          <Button href="/dashboard" variant="secondary">
+          <Button href="/dashboard" variant="outline">
             Open dashboard
           </Button>
         </div>
 
+        <hr className="growa-dotted-rule" style={{ margin: "56px 0 32px" }} />
+
         <div
           style={{
-            marginTop: 56,
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: 14,
+            gap: "var(--space-7)",
           }}
         >
           {[
@@ -86,26 +112,35 @@ export default function HomePage() {
             ["growagov tenant", "Invite-only Earthna org, roles, RLS and 6-month access windows"],
             ["Research products", "Versioned inventory, UHI and connectivity releases — not browser previews"],
           ].map(([t, d]) => (
-            <div
-              key={t}
-              style={{
-                background: "rgba(255,255,255,0.8)",
-                border: "1px solid var(--border)",
-                borderRadius: 14,
-                padding: 18,
-              }}
-            >
-              <h2 style={{ margin: 0, fontSize: 16 }}>{t}</h2>
-              <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: 14, lineHeight: 1.45 }}>
+            <div key={t}>
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: "var(--text-heading)",
+                  fontWeight: "var(--fw-demibold)" as unknown as number,
+                  letterSpacing: "var(--ls-heading)",
+                }}
+              >
+                {t}
+              </h2>
+              <p
+                style={{
+                  margin: "8px 0 0",
+                  color: "var(--text-secondary)",
+                  fontSize: "var(--text-body-sm)",
+                  lineHeight: "var(--lh-body)",
+                  maxWidth: "var(--measure-narrow)",
+                }}
+              >
                 {d}
               </p>
             </div>
           ))}
         </div>
 
-        <p style={{ marginTop: 40, fontSize: 13, color: "var(--muted)" }}>
+        <p style={{ marginTop: 40, fontSize: 13, color: "var(--text-secondary)" }}>
           Prototype reference retained at{" "}
-          <Link href="/api/health" style={{ color: "var(--sage)" }}>
+          <Link href="/api/health" style={{ color: "var(--link)", fontWeight: 500 }}>
             /api/health
           </Link>
           . V18 HTML lives under <code>prototype/</code>.

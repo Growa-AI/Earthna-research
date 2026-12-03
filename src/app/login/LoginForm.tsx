@@ -41,20 +41,31 @@ export function LoginForm() {
       style={{
         width: "100%",
         maxWidth: 420,
-        background: "#fff",
-        border: "1px solid var(--border)",
-        borderRadius: 14,
-        padding: 24,
+        background: "var(--surface-card)",
+        border: "1px solid var(--border-subtle)",
+        borderRadius: "var(--radius-lg)",
+        padding: "var(--space-7)",
       }}
     >
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 18 }}>
-        <Logo />
-        <div>
-          <div style={{ fontWeight: 800, color: "#216341" }}>CityView</div>
-          <div style={{ fontSize: 12, color: "var(--muted)" }}>Earthna invite-only sign in</div>
-        </div>
+      <div style={{ marginBottom: 22 }}>
+        <Logo style={{ height: 26, width: "auto", color: "var(--growa-ink)" }} />
+        <p
+          className="growa-eyebrow"
+          style={{ margin: "14px 0 0", color: "var(--text-secondary)" }}
+        >
+          CityView · Earthna
+        </p>
+        <p style={{ margin: "6px 0 0", fontSize: 14, color: "var(--text-secondary)" }}>
+          Invite-only sign in
+        </p>
       </div>
-      <label style={{ display: "block", fontSize: 13, fontWeight: 650 }}>
+      <label
+        style={{
+          display: "block",
+          fontSize: 13,
+          fontWeight: "var(--fw-medium)" as unknown as number,
+        }}
+      >
         Work email
         <input
           required
@@ -67,9 +78,11 @@ export function LoginForm() {
             width: "100%",
             marginTop: 6,
             marginBottom: 14,
-            border: "1px solid var(--border)",
-            borderRadius: 8,
+            border: "1px solid var(--border-default)",
+            borderRadius: "var(--radius-md)",
             padding: "11px 12px",
+            background: "var(--growa-white)",
+            color: "var(--text-primary)",
           }}
         />
       </label>
@@ -77,11 +90,11 @@ export function LoginForm() {
         {busy ? "Sending…" : "Send magic link"}
       </Button>
       {status && (
-        <p style={{ marginTop: 14, fontSize: 13, color: "var(--muted)", lineHeight: 1.45 }}>
+        <p style={{ marginTop: 14, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>
           {status}
         </p>
       )}
-      <p style={{ marginTop: 18, fontSize: 12, color: "var(--muted)" }}>
+      <p style={{ marginTop: 18, fontSize: 12, color: "var(--text-secondary)" }}>
         Powered by growagov Auth. Public signup is disabled — ask a CityView admin for an invite.
       </p>
     </form>

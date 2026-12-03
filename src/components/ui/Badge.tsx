@@ -5,25 +5,30 @@ export function Badge({
   children: React.ReactNode;
   tone?: "neutral" | "ok" | "warn" | "danger" | "info";
 }) {
-  const colors = {
-    neutral: { bg: "#edf2ea", color: "#334038" },
-    ok: { bg: "#e5f3e4", color: "#1f5b2f" },
-    warn: { bg: "#fff4df", color: "#7a5410" },
-    danger: { bg: "#fde8e8", color: "#8b1e1e" },
-    info: { bg: "#e8f0fb", color: "#1e3f74" },
+  const map = {
+    neutral: "g-tag g-tag--muted",
+    ok: "g-tag g-tag--cream",
+    warn: "g-tag g-tag--outline",
+    danger: "g-tag g-tag--ink",
+    info: "g-tag g-tag--outline-ink",
   }[tone];
+
+  const toneStyle: React.CSSProperties =
+    tone === "warn"
+      ? { color: "var(--warning-strong, #7A5E0F)", borderColor: "var(--warning-line, #EAD9A0)", background: "var(--warning-soft, #FBF6E4)" }
+      : tone === "danger"
+        ? { background: "var(--status-critical)", color: "var(--growa-white)", borderColor: "transparent" }
+        : {};
+
   return (
     <span
+      className={map}
       style={{
-        display: "inline-flex",
-        alignItems: "center",
-        borderRadius: 999,
-        padding: "3px 9px",
+        padding: "4px 10px",
         fontSize: 11,
-        fontWeight: 700,
-        letterSpacing: 0.2,
-        background: colors.bg,
-        color: colors.color,
+        letterSpacing: "0.04em",
+        textTransform: "uppercase",
+        ...toneStyle,
       }}
     >
       {children}
