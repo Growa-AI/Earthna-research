@@ -12,7 +12,6 @@ import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
 import {
   PC_OVERLAY,
   planetaryIntelligenceLayer,
-  toArcGisTileTemplate,
   toSrProxyTileTemplate,
 } from "@/lib/planetary/computer";
 
@@ -691,21 +690,30 @@ export function CityViewMap({
           e.overlayUnderlay = under;
         }
 
-        const layer = new arc.WebTileLayer({
-          urlTemplate: toArcGisTileTemplate(live.tileTemplate),
-          title: live.title,
-          copyright: live.copyright,
-          opacity: Math.min(op, live.opacity ?? PC_OVERLAY.thematicOpacity),
-          listMode: "hide",
-        });
-        map.add(layer);
-        e.overlay = layer;
+        {
+          const origin =
+            typeof window !== "undefined" ? window.location.origin : "";
+          // Thematic indices also go through the proxy so 10 m blocks are dissolved.
+          const layer = new arc.WebTileLayer({
+            urlTemplate: toSrProxyTileTemplate(
+              live.tileTemplate,
+              origin,
+              "thematic",
+            ),
+            title: live.title,
+            copyright: live.copyright,
+            opacity: Math.min(op, live.opacity ?? PC_OVERLAY.thematicOpacity),
+            listMode: "hide",
+          });
+          map.add(layer);
+          e.overlay = layer;
+        }
         applyBuildingEdges(e, buildingEdges, edgeWidth);
         if (!cancelled && rev === e.modeRev) {
           setStatus(
             live.underlay
-              ? `${live.title} · SR guided SFIM+HPA · 2D sat visible`
-              : `${live.title} · 2D sat visible`,
+              ? `${live.title} · SR + thematic smooth · 2D sat visible`
+              : `${live.title} · thematic smooth · 2D sat visible`,
           );
         }
       } catch (err) {

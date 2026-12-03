@@ -102,19 +102,23 @@ export function toArcGisTileTemplate(xyzTemplate: string) {
 }
 
 /**
- * Route PC mosaic tiles through Growa guided SFIM+HPA super-resolution
- * (`/api/planetary/sr-tile`) — Esri structure + Sentinel-2 color.
+ * Route PC mosaic tiles through Growa SR / harmonization proxy.
+ * mode=truecolor → guided SFIM+HPA; mode=thematic → dissolve 10 m pixel blocks.
  */
-export function toSrProxyTileTemplate(pcXyzTemplate: string, origin = "") {
+export function toSrProxyTileTemplate(
+  pcXyzTemplate: string,
+  origin = "",
+  mode: "truecolor" | "thematic" = "truecolor",
+) {
   const pc = encodeURIComponent(pcXyzTemplate);
   const base = origin.replace(/\/$/, "");
-  return `${base}/api/planetary/sr-tile?z={level}&x={col}&y={row}&pc=${pc}`;
+  return `${base}/api/planetary/sr-tile?z={level}&x={col}&y={row}&mode=${mode}&pc=${pc}`;
 }
 
 /** Keep Esri 2D satellite readable under PC overlays. */
 export const PC_OVERLAY = {
-  underlayOpacity: 0.82,
-  thematicOpacity: 0.55,
+  underlayOpacity: 0.72,
+  thematicOpacity: 0.48,
 } as const;
 
 export type PlanetaryLayerSpec = {

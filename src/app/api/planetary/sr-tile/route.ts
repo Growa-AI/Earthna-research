@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { requireEarthnaReader } from "@/lib/auth/access";
-import { fuseGuidedSfimHpa } from "@/lib/planetary/guidedSfimHpa";
+import {
+  fuseGuidedSfimHpa,
+  harmonizeThematicOverlay,
+} from "@/lib/planetary/guidedSfimHpa";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,9 +38,10 @@ async function fetchBytes(url: string): Promise<Buffer | null> {
 }
 
 /**
- * Super-resolution truecolor tile: Planetary Computer Sentinel-2 color
- * fused onto Esri World Imagery structure (guided + SFIM + HPA), matching
- * Growa backend_beta SATELLITE_MAP_PROCESSING §7.1.
+ * Growa SR / harmonization tile proxy.
+ *
+ * mode=truecolor (default): guided SFIM+HPA (Esri pan + PC Sentinel color)
+ * mode=thematic: dissolve 10 m index pixel blocks via blur + guided filter
  *
  * Query: z,x,y + pc = URL-encoded PC tile template with {z}/{x}/{y}
  */
@@ -55,6 +59,7 @@ export async function GET(req: NextRequest) {
   const x = Number(sp.get("x"));
   const y = Number(sp.get("y"));
   const pcTpl = sp.get("pc");
+  const mode = (sp.get("mode") || "truecolor").toLowerCase();
 
   if (
     !Number.isFinite(z) ||
@@ -96,6 +101,21 @@ export async function GET(req: NextRequest) {
     });
   }
   if (!esriBuf && pcBuf) {
+    // No Esri guide — still soft-blur thematic so blocks disappear.
+    if (mode === "thematic") {
+      const soft = await sharp(pcBuf)
+        .resize(256, 256, { kernel: sharp.kernel.cubic })
+        .blur(2.8)
+        .jpeg({ quality: 85 })
+        .toBuffer();
+      return new NextResponse(new Uint8Array(soft), {
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "public, max-age=3600",
+          "X-Growa-SR": "thematic-blur-only",
+        },
+      });
+    }
     const jpg = await sharp(pcBuf).jpeg({ quality: 82 }).toBuffer();
     return new NextResponse(new Uint8Array(jpg), {
       headers: {
@@ -107,11 +127,31 @@ export async function GET(req: NextRequest) {
 
   try {
     const size = 256;
+    // For thematic at city zoom, upsample from a softer decode path:
+    // cubic resize + optional pre-blur in sharp before guided pass.
+    const pcPipeline =
+      mode === "thematic"
+        ? sharp(pcBuf!)
+            .resize(size, size, { kernel: sharp.kernel.cubic })
+            .blur(1.6)
+            .ensureAlpha()
+            .raw()
+        : sharp(pcBuf!).resize(size, size).ensureAlpha().raw();
+
     const [esriRaw, pcRaw] = await Promise.all([
       sharp(esriBuf!).resize(size, size).ensureAlpha().raw().toBuffer(),
-      sharp(pcBuf!).resize(size, size).ensureAlpha().raw().toBuffer(),
+      pcPipeline.toBuffer(),
     ]);
-    const fused = fuseGuidedSfimHpa(esriRaw, pcRaw, size, size);
+
+    const fused =
+      mode === "thematic"
+        ? harmonizeThematicOverlay(esriRaw, pcRaw, size, size, {
+            // Stronger dissolve at high zoom where 10 m blocks are huge on screen.
+            preBlurSigma: z >= 15 ? 9 : z >= 13 ? 7 : 5,
+            guidedRadius: z >= 15 ? 10 : 8,
+          })
+        : fuseGuidedSfimHpa(esriRaw, pcRaw, size, size);
+
     const jpg = await sharp(fused, { raw: { width: size, height: size, channels: 3 } })
       .jpeg({ quality: 85 })
       .toBuffer();
@@ -119,12 +159,12 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "image/jpeg",
         "Cache-Control": "public, max-age=3600",
-        "X-Growa-SR": "guided-sfim-hpa",
+        "X-Growa-SR":
+          mode === "thematic" ? "thematic-guided-smooth" : "guided-sfim-hpa",
       },
     });
   } catch (err) {
     console.error("sr-tile fuse failed", err);
-    // Fallback: PC visual only
     const jpg = await sharp(pcBuf!).jpeg({ quality: 82 }).toBuffer();
     return new NextResponse(new Uint8Array(jpg), {
       headers: {

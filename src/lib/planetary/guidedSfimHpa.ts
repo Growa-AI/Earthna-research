@@ -206,3 +206,56 @@ export function fuseGuidedSfimHpa(
 
   return encodeRgb({ r: baseR, g: baseG, b: baseB, w: width, h: height });
 }
+
+/**
+ * Dissolve 10 m Sentinel index “pixel blocks” into a continuous wash:
+ * 1) heavy blur kills the square grid
+ * 2) guided filter re-aligns color to Esri edges (roads / parks)
+ * Soft SFIM keeps a hint of structure without reintroducing blocks.
+ */
+export function harmonizeThematicOverlay(
+  esriRaw: Buffer | Uint8ClampedArray,
+  indexRaw: Buffer | Uint8ClampedArray,
+  width: number,
+  height: number,
+  opts?: { preBlurSigma?: number; guidedRadius?: number },
+): Buffer {
+  const preBlurSigma = opts?.preBlurSigma ?? 7;
+  const guidedRadius = opts?.guidedRadius ?? 8;
+  const esri = decodeRgb(esriRaw, width, height);
+  const idx = decodeRgb(indexRaw, width, height);
+  const pan = luminance(esri.r, esri.g, esri.b);
+
+  const softR = gaussianApprox(idx.r, width, height, preBlurSigma);
+  const softG = gaussianApprox(idx.g, width, height, preBlurSigma);
+  const softB = gaussianApprox(idx.b, width, height, preBlurSigma);
+
+  const snappedR = guidedFilterChannel(pan, softR, width, height, guidedRadius, GUIDED.eps);
+  const snappedG = guidedFilterChannel(pan, softG, width, height, guidedRadius, GUIDED.eps);
+  const snappedB = guidedFilterChannel(pan, softB, width, height, guidedRadius, GUIDED.eps);
+
+  const panLow = gaussianApprox(pan, width, height, GUIDED.sfimSigmaPx * 1.25);
+  const n = width * height;
+  const outR = new Float32Array(n);
+  const outG = new Float32Array(n);
+  const outB = new Float32Array(n);
+  // Gentler modulation than truecolor — avoid crunchy pixel edges coming back.
+  const modMin = 0.55;
+  const modMax = 1.65;
+  for (let i = 0; i < n; i++) {
+    const mod = Math.min(modMax, Math.max(modMin, pan[i]! / (panLow[i]! + 1e-4)));
+    const m = 0.55 + 0.45 * (mod - modMin) / (modMax - modMin);
+    outR[i] = Math.min(1, Math.max(0, snappedR[i]! * (0.7 + 0.3 * m)));
+    outG[i] = Math.min(1, Math.max(0, snappedG[i]! * (0.7 + 0.3 * m)));
+    outB[i] = Math.min(1, Math.max(0, snappedB[i]! * (0.7 + 0.3 * m)));
+  }
+
+  // Final light blur so residual stair-steps disappear at city zoom.
+  return encodeRgb({
+    r: gaussianApprox(outR, width, height, 1.2),
+    g: gaussianApprox(outG, width, height, 1.2),
+    b: gaussianApprox(outB, width, height, 1.2),
+    w: width,
+    h: height,
+  });
+}
