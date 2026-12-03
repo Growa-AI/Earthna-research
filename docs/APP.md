@@ -5,7 +5,7 @@ Usable Next.js product workspace for Earthna, backed by Supabase project **growa
 ## Stack
 
 - Next.js 15 App Router + TypeScript + Tailwind
-- `@supabase/ssr` auth (magic link) against growagov
+- `@supabase/ssr` auth (email + password) against growagov
 - Schema `earthna.*` + public API wrappers
 - ArcGIS Maps SDK 4.34 (CDN) for the 3D CityView workspace
 
@@ -14,7 +14,7 @@ Usable Next.js product workspace for Earthna, backed by Supabase project **growa
 | Path | Purpose |
 |---|---|
 | `/` | Marketing / entry |
-| `/login` | Magic-link sign in |
+| `/login` | Email + password sign in |
 | `/cityview` | 3D geospatial workspace (V18 UX) |
 | `/dashboard` | Phase 1 KPI board |
 | `/inventory` | Green-space search |
@@ -36,7 +36,7 @@ Create these in the Vercel project → **Settings → Environment Variables** (P
 | `NEXT_PUBLIC_SUPABASE_URL` | **Yes** | Supabase → Project Settings → API → Project URL | For growagov: `https://qczaynvalytoqesfwdue.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Yes** | Supabase → API → `anon` **public** key (or publishable key) | Safe for browser; still protect with RLS |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Yes** (for exports/admin writes) | Supabase → API → `service_role` **secret** | **Server only.** Never `NEXT_PUBLIC_`. Needed for `/api/export` persistence + privileged writes |
-| `NEXT_PUBLIC_APP_URL` | **Yes** | Your Vercel URL, e.g. `https://cityview.vercel.app` | Used for magic-link redirect base / absolute links |
+| `NEXT_PUBLIC_APP_URL` | **Yes** | Your Vercel URL, e.g. `https://cityview.vercel.app` | Absolute links / Auth site URL |
 | `NEXT_PUBLIC_APP_NAME` | No | — | Default `Growa CityView` |
 | `ARCGIS_WEBSCENE_ID` | No | ArcGIS item id | Default already set: `789e93843c704ba3a1fa7a84d59bc5c7` |
 | `ESRI_API_KEY` | No | [developers.arcgis.com](https://developers.arcgis.com/) → API keys | Only if private/quota-limited Esri content; public WebScene often works without it |
@@ -44,7 +44,7 @@ Create these in the Vercel project → **Settings → Environment Variables** (P
 
 **You do not create an Esri key unless you need it.** Same as the HTML prototype.
 
-Also in Supabase Auth → URL configuration, add the Vercel domain to **Redirect URLs**, e.g. `https://YOUR_DOMAIN/auth/callback`.
+In Supabase Auth → **Providers**, keep **Email** enabled with password sign-in (disable magic-link-only if set). Add the Vercel domain under Auth → URL configuration if you still use `/auth/callback` for invites.
 
 ## Local run
 

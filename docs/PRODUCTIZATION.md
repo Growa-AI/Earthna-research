@@ -117,8 +117,7 @@ This document explains how to turn the standalone HTML preview into a product ho
 
 | Method | When |
 |---|---|
-| Magic link / OTP email | Default for Earthna researchers |
-| Password | Optional for Growa staff already on gov |
+| Email + password | Default for Earthna / Growa Gov accounts |
 | SSO (SAML/OIDC) | Later if QF mandates — same `growagov` Auth |
 
 **Session**
@@ -213,7 +212,7 @@ Browser previews stay exploratory. Validated 1 m inventory, 10y UHI, connectivit
 ## 4. User journeys (growagov-native)
 
 1. Growa admin (or `cityview_org_admin`) invites `user@earthna…` into org `earthna` with role `cityview_analyst`.  
-2. User opens magic link → existing Growa Gov Auth session.  
+2. User signs in with email + password → Growa Gov Auth session.  
 3. Middleware: `getClaims()` → membership of `earthna` + active `access_windows` → allow `/cityview`.  
 4. Map loads with server-minted Esri token; inventory via `earthna` RPC; rasters via signed COG / Esri imagery.  
 5. Export → `earthna.export_jobs` → worker → Storage package → signed download + `audit_logs`.  

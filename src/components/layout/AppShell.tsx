@@ -91,7 +91,21 @@ export function AppShell({
           {access.role && <Badge tone="info">{access.role.replace("cityview_", "")}</Badge>}
           <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{email}</span>
           <form action="/auth/signout" method="post">
-            <button type="submit" className="g-btn g-btn--ghost" style={{ height: 36, padding: "0 14px", fontSize: 13 }}>
+            <button
+              type="submit"
+              className="g-btn g-btn--ghost"
+              style={{
+                height: 36,
+                padding: "0 14px",
+                fontSize: 13,
+                background: "transparent",
+                color: "var(--growa-ink)",
+                border: "1px solid var(--border-default)",
+                borderRadius: 999,
+                cursor: "pointer",
+                fontWeight: 500,
+              }}
+            >
               Sign out
             </button>
           </form>

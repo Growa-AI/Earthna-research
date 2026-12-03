@@ -35,6 +35,40 @@ a {
   text-decoration: none;
 }
 
+/* Unlayered overrides: Tailwind puts `.g-btn` in @layer components, which loses to
+   the rule above — primary pills were ink-on-ink (invisible labels). */
+a.g-btn,
+button.g-btn {
+  text-decoration: none;
+}
+a.g-btn--primary,
+button.g-btn--primary {
+  background: var(--growa-ink);
+  color: #ffffff;
+  border-color: var(--growa-ink);
+}
+a.g-btn--secondary,
+button.g-btn--secondary {
+  background: var(--growa-stone-100);
+  color: var(--growa-ink);
+}
+a.g-btn--ghost,
+button.g-btn--ghost {
+  background: transparent;
+  color: var(--growa-ink);
+}
+a.g-btn--outline,
+button.g-btn--outline {
+  background: transparent;
+  color: var(--growa-sage-700);
+  border-color: var(--growa-sage);
+}
+a.g-btn--accent,
+button.g-btn--accent {
+  background: var(--growa-cream);
+  color: var(--growa-ink);
+}
+
 button,
 input,
 select,
