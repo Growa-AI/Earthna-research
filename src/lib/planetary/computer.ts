@@ -15,7 +15,7 @@ type MosaicBody = {
   query?: Record<string, unknown>;
 };
 
-type RenderParams = Record<string, string | number | string[]>;
+type RenderParams = Record<string, string | number | boolean | string[]>;
 
 const mosaicCache = new Map<string, string>();
 const tileCache = new Map<string, string>();
@@ -95,7 +95,28 @@ export type PlanetaryLayerSpec = {
   opacity?: number;
 };
 
-/** True-colour Sentinel-2 mosaic for Qatar — default ground under the 3D city. */
+/**
+ * TiTiler `normalizedIndex` = (band2 - band1) / (band2 + band1).
+ * Pass assets in [denominator-side, numerator-side] order:
+ * NDVI (NIR-Red)/(NIR+Red) → B04, B08
+ * NDMI (NIR-SWIR)/(NIR+SWIR) → B11, B08
+ */
+function normalizedIndexParams(
+  assets: [string, string],
+  colormap: string,
+  rescale: string,
+): RenderParams {
+  return {
+    collection: "sentinel-2-l2a",
+    assets,
+    algorithm: "normalizedIndex",
+    asset_as_band: true,
+    colormap_name: colormap,
+    rescale,
+  };
+}
+
+/** True-colour Sentinel-2 mosaic for Qatar — optional ground under the 3D city. */
 export async function planetarySatelliteBasemap(
   year = 2024,
   season = "summer",
@@ -162,13 +183,11 @@ export async function planetaryIntelligenceLayer(
         datetime,
         query: { "eo:cloud_cover": { lt: 25 } },
       });
-      const tileTemplate = await mosaicTileTemplate(searchId, {
-        collection: "sentinel-2-l2a",
-        assets: ["B04", "B08"],
-        expression: "(B08-B04)/(B08+B04)",
-        rescale: "-0.2,0.8",
-        colormap_name: "rdylgn",
-      });
+      // (B08 - B04) / (B08 + B04)
+      const tileTemplate = await mosaicTileTemplate(
+        searchId,
+        normalizedIndexParams(["B04", "B08"], "rdylgn", "-0.2,0.8"),
+      );
       return {
         title: `PC · NDVI (${season} ${year})`,
         copyright: PLANETARY.copyrightVisual,
@@ -183,13 +202,11 @@ export async function planetaryIntelligenceLayer(
         datetime,
         query: { "eo:cloud_cover": { lt: 25 } },
       });
-      const tileTemplate = await mosaicTileTemplate(searchId, {
-        collection: "sentinel-2-l2a",
-        assets: ["B08", "B11"],
-        expression: "(B08-B11)/(B08+B11)",
-        rescale: "-0.5,0.5",
-        colormap_name: "rdylbu",
-      });
+      // (B08 - B11) / (B08 + B11)
+      const tileTemplate = await mosaicTileTemplate(
+        searchId,
+        normalizedIndexParams(["B11", "B08"], "rdylbu", "-0.5,0.5"),
+      );
       return {
         title: `PC · NDMI (${season} ${year})`,
         copyright: PLANETARY.copyrightVisual,
@@ -211,6 +228,7 @@ export async function planetaryIntelligenceLayer(
         assets: "lwir11",
         rescale: "290,330",
         colormap_name: "thermal",
+        asset_as_band: true,
       });
       const label =
         modeId === "heat"
