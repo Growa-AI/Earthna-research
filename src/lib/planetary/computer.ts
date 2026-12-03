@@ -101,6 +101,22 @@ export function toArcGisTileTemplate(xyzTemplate: string) {
     .replaceAll("{y}", "{row}");
 }
 
+/**
+ * Route PC mosaic tiles through Growa guided SFIM+HPA super-resolution
+ * (`/api/planetary/sr-tile`) — Esri structure + Sentinel-2 color.
+ */
+export function toSrProxyTileTemplate(pcXyzTemplate: string, origin = "") {
+  const pc = encodeURIComponent(pcXyzTemplate);
+  const base = origin.replace(/\/$/, "");
+  return `${base}/api/planetary/sr-tile?z={level}&x={col}&y={row}&pc=${pc}`;
+}
+
+/** Keep Esri 2D satellite readable under PC overlays. */
+export const PC_OVERLAY = {
+  underlayOpacity: 0.82,
+  thematicOpacity: 0.55,
+} as const;
+
 export type PlanetaryLayerSpec = {
   title: string;
   copyright: string;
@@ -165,10 +181,10 @@ async function buildHarmonizedVisual(
   const searchId = await registerClearSentinel(year, season, scope, 8);
   const tileTemplate = await mosaicTileTemplate(searchId, harmonizedVisualParams());
   return {
-    title: `PC · Harmonized Sentinel-2 (~2.5 m look · ${season} ${year})`,
+    title: `PC · SR truecolor (guided SFIM+HPA · ${season} ${year})`,
     copyright: PLANETARY.copyrightVisual,
     tileTemplate,
-    opacity: 1,
+    opacity: PC_OVERLAY.underlayOpacity,
   };
 }
 
@@ -218,7 +234,7 @@ export async function planetaryIntelligenceLayer(
             : `PC · Land cover (IO LULC ${y})`,
         copyright: PLANETARY.copyrightLulc,
         tileTemplate,
-        opacity: 0.62,
+        opacity: PC_OVERLAY.thematicOpacity,
         underlay,
       };
     }
@@ -232,7 +248,7 @@ export async function planetaryIntelligenceLayer(
         title: `PC · NDVI (${season} ${year})`,
         copyright: PLANETARY.copyrightVisual,
         tileTemplate,
-        opacity: 0.58,
+        opacity: PC_OVERLAY.thematicOpacity,
         underlay,
       };
     }
@@ -246,7 +262,7 @@ export async function planetaryIntelligenceLayer(
         title: `PC · NDMI (${season} ${year})`,
         copyright: PLANETARY.copyrightVisual,
         tileTemplate,
-        opacity: 0.58,
+        opacity: PC_OVERLAY.thematicOpacity,
         underlay,
       };
     }
@@ -278,7 +294,7 @@ export async function planetaryIntelligenceLayer(
         title: `PC · ${label} (${season} ${year})`,
         copyright: PLANETARY.copyrightLandsat,
         tileTemplate,
-        opacity: 0.55,
+        opacity: PC_OVERLAY.thematicOpacity,
         underlay,
       };
     }

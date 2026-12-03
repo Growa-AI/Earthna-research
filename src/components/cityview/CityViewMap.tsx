@@ -10,8 +10,10 @@ import {
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
 import {
+  PC_OVERLAY,
   planetaryIntelligenceLayer,
   toArcGisTileTemplate,
+  toSrProxyTileTemplate,
 } from "@/lib/planetary/computer";
 
 type Props = {
@@ -58,20 +60,7 @@ function forEachBasemapLayer(map: ArcAny, fn: (layer: ArcAny) => void) {
   }
 }
 
-/** Hide satellite (and ground edge overlay) so intelligence rasters read clearly. */
-function hideSatelliteBasemap(eng: Engine) {
-  if (eng.satelliteHidden) return;
-  forEachBasemapLayer(eng.map, (layer) => {
-    if (!eng.basemapVis.has(layer)) {
-      eng.basemapVis.set(layer, layer.visible !== false);
-    }
-    layer.visible = false;
-  });
-  if (eng.edgeLayer) eng.edgeLayer.visible = false;
-  eng.satelliteHidden = true;
-}
-
-/** Restore satellite after intelligence is turned off / switched to CGIS/city. */
+/** Restore / keep satellite 2D ground (PC overlays stay partially transparent over it). */
 function showSatelliteBasemap(eng: Engine, groundEdges: boolean) {
   forEachBasemapLayer(eng.map, (layer) => {
     if (layer === eng.edgeLayer) {
@@ -681,15 +670,21 @@ export function CityViewMap({
         }
         if (cancelled || rev !== e.modeRev) return;
         setStatus(`Loading ${live.title}…`);
-        // Hide Esri satellite — PC harmonized visual is the photographic ground.
-        hideSatelliteBasemap(e);
+        // Keep Esri 2D satellite visible — PC layers stay partially transparent over it.
+        showSatelliteBasemap(e, groundEdges);
 
         if (live.underlay) {
+          const origin =
+            typeof window !== "undefined" ? window.location.origin : "";
           const under = new arc.WebTileLayer({
-            urlTemplate: toArcGisTileTemplate(live.underlay.tileTemplate),
+            // Growa guided SFIM+HPA SR proxy (Esri pan + PC Sentinel color).
+            urlTemplate: toSrProxyTileTemplate(live.underlay.tileTemplate, origin),
             title: live.underlay.title,
             copyright: live.underlay.copyright,
-            opacity: 1,
+            opacity: Math.min(
+              op,
+              live.underlay.opacity ?? PC_OVERLAY.underlayOpacity,
+            ),
             listMode: "hide",
           });
           map.add(under);
@@ -700,7 +695,7 @@ export function CityViewMap({
           urlTemplate: toArcGisTileTemplate(live.tileTemplate),
           title: live.title,
           copyright: live.copyright,
-          opacity: Math.min(op, live.opacity ?? 0.6),
+          opacity: Math.min(op, live.opacity ?? PC_OVERLAY.thematicOpacity),
           listMode: "hide",
         });
         map.add(layer);
@@ -709,8 +704,8 @@ export function CityViewMap({
         if (!cancelled && rev === e.modeRev) {
           setStatus(
             live.underlay
-              ? `${live.title} · PC harmonized ~2.5 m visual`
-              : `${live.title} · basemap hidden`,
+              ? `${live.title} · SR guided SFIM+HPA · 2D sat visible`
+              : `${live.title} · 2D sat visible`,
           );
         }
       } catch (err) {
