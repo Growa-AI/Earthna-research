@@ -106,22 +106,46 @@ function requireModules(names: string[]) {
   });
 }
 
+function edgeSpec(size: number) {
+  return { type: "solid", color: [0, 0, 0, 1], size };
+}
+
+/** Simple mesh that keeps original shading (multiply white) + black solid edges. */
+function edgedMeshRenderer(edge: ArcAny) {
+  return {
+    type: "simple",
+    symbol: {
+      type: "mesh-3d",
+      symbolLayers: [
+        {
+          type: "fill",
+          material: { color: "#ffffff", colorMixMode: "multiply" },
+          edges: { ...edge, color: [...edge.color] },
+        },
+      ],
+    },
+  };
+}
+
 function setRendererEdges(renderer: ArcAny, edge: ArcAny) {
   let count = 0;
   const visited = new Set<ArcAny>();
   function changeSymbol(symbol: ArcAny) {
     if (!symbol || visited.has(symbol)) return;
     visited.add(symbol);
-    if (symbol.type !== "mesh-3d" && symbol.type !== "polygon-3d") return;
-    symbol.symbolLayers?.forEach((layer: ArcAny) => {
+    const type = symbol.type;
+    if (type !== "mesh-3d" && type !== "polygon-3d" && type !== "mesh-3d-symbol") return;
+    const layers = symbol.symbolLayers?.toArray?.() ?? symbol.symbolLayers ?? [];
+    for (const layer of layers) {
       if (
-        (symbol.type === "mesh-3d" && layer.type === "fill") ||
-        layer.type === "extrude"
+        (type.includes("mesh") && (layer.type === "fill" || !layer.type)) ||
+        layer.type === "extrude" ||
+        layer.type === "fill"
       ) {
         layer.edges = { ...edge, color: [...edge.color] };
         count++;
       }
-    });
+    }
   }
   changeSymbol(renderer.symbol);
   changeSymbol(renderer.defaultSymbol);
@@ -142,16 +166,74 @@ function collectBuildings(map: ArcAny) {
   map.allLayers?.forEach(push);
   map.basemap?.baseLayers?.forEach(push);
   map.basemap?.referenceLayers?.forEach(push);
-  const scene = out.filter(
-    (l) =>
-      l.type === "scene" &&
-      l.layerType === "3d-object" &&
-      !/tree|vegetation|water/i.test(l.title || ""),
-  );
+  const scene = out.filter((l) => {
+    const t = String(l.type || "");
+    const lt = String(l.layerType || l.geometryType || "");
+    if (/tree|vegetation|water|point cloud|integrated.?mesh/i.test(l.title || "")) {
+      return false;
+    }
+    return (
+      t === "scene" ||
+      t === "scene-layer" ||
+      lt === "3d-object" ||
+      /building|city|urban|3d object/i.test(l.title || "")
+    );
+  });
   const named = scene.filter((l) =>
     /building|city|urban|3d object/i.test(l.title || ""),
   );
-  return named.length ? named : scene;
+  return named.length ? named : scene.filter((l) => l.layerType === "3d-object" || /building/i.test(l.title || ""));
+}
+
+/** Always paint black 3D building edges — including when no thematic layer is active. */
+function applyBuildingEdges(eng: Engine, enabled: boolean, widthPx: number) {
+  // Refresh discovery: scene layers often finish loading after first paint.
+  const found = collectBuildings(eng.map);
+  for (const layer of found) {
+    if (!eng.originals.has(layer)) {
+      eng.originals.set(layer, {
+        renderer: layer.renderer?.clone?.() ?? layer.renderer,
+        visible: layer.visible !== false,
+      });
+    }
+  }
+  if (found.length) eng.buildings = found;
+
+  const width = Math.max(1, Math.min(3, widthPx));
+  const edge = edgeSpec(width);
+
+  for (const layer of eng.buildings) {
+    const original = eng.originals.get(layer);
+    if (!original) continue;
+    try {
+      // Keep original city buildings visible even with no thematic layer.
+      if (layer.visible === false && enabled) layer.visible = true;
+
+      if (!enabled) {
+        if (original.renderer) layer.renderer = original.renderer;
+        continue;
+      }
+
+      let next =
+        original.renderer?.clone?.() ??
+        (original.renderer ? structuredClone(original.renderer) : null);
+
+      if (!next) {
+        next = edgedMeshRenderer(edge);
+      } else if (!setRendererEdges(next, edge)) {
+        // Renderer had no mutable mesh fill — force edged mesh while preserving shading.
+        next = edgedMeshRenderer(edge);
+      }
+      layer.renderer = next;
+    } catch (e) {
+      try {
+        layer.renderer = edgedMeshRenderer(edge);
+      } catch (err) {
+        console.warn("Building edges", layer.title, e, err);
+      }
+    }
+  }
+  return eng.buildings.length;
 }
 
 function govSymbol(color: string, outline = false) {
@@ -366,49 +448,25 @@ export function CityViewMap({
     );
   }, [scope, ready]);
 
-  // Building edges (3D black outlines).
+  // Building edges (3D black outlines) — always, including city / no thematic layer.
   useEffect(() => {
     if (!ready) return;
     const eng = engine.current;
     if (!eng || eng.destroyed) return;
-    const width = Math.max(1, Math.min(3, edgeWidth));
-    const edge = { type: "solid", color: [0, 0, 0, 1], size: width };
 
-    for (const layer of eng.buildings) {
-      if (layer.visible === false) continue;
-      const original = eng.originals.get(layer);
-      if (!original) continue;
-      try {
-        if (!buildingEdges) {
-          if (original.renderer) layer.renderer = original.renderer;
-          continue;
-        }
-        let next =
-          original.renderer?.clone?.() ??
-          (original.renderer ? structuredClone(original.renderer) : null);
-        if (!next) {
-          next = {
-            type: "simple",
-            symbol: {
-              type: "mesh-3d",
-              symbolLayers: [
-                {
-                  type: "fill",
-                  material: { color: "#ffffff", colorMixMode: "multiply" },
-                  edges: edge,
-                },
-              ],
-            },
-          };
-        } else if (!setRendererEdges(next, edge)) {
-          continue;
-        }
-        layer.renderer = next;
-      } catch (e) {
-        console.warn("Building edges", layer.title, e);
-      }
-    }
-  }, [buildingEdges, edgeWidth, ready]);
+    const paint = () => applyBuildingEdges(eng, buildingEdges, edgeWidth);
+    paint();
+
+    // Scene layers often arrive after WebScene.when(); retry briefly.
+    const t1 = setTimeout(paint, 800);
+    const t2 = setTimeout(paint, 2500);
+    const t3 = setTimeout(paint, 5000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [buildingEdges, edgeWidth, ready, modeId]);
 
   // Ground edges over satellite (2D black road / park / water linework).
   useEffect(() => {
@@ -494,7 +552,9 @@ export function CityViewMap({
       for (const [, layer] of govLayers) layer.visible = false;
 
       if (modeId === "city" || !modeId) {
-        setStatus("Original 3D city · satellite ground · building edges");
+        // No thematic layer: still keep black 3D building edges (V18 behaviour).
+        applyBuildingEdges(e, buildingEdges, edgeWidth);
+        setStatus("Original 3D city · satellite ground · black building edges");
         return;
       }
 
@@ -539,6 +599,7 @@ export function CityViewMap({
           }),
         );
         if (!cancelled && rev === e.modeRev) {
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
           setStatus(`CGIS live · ${govKeys.join(", ")} · draped on satellite`);
         }
         return;
@@ -561,6 +622,7 @@ export function CityViewMap({
           }
           map.add(layer);
           e.overlay = layer;
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
           setStatus(`LIVE imagery · ${live.title}`);
         } catch (err) {
           if (!cancelled && rev === e.modeRev) {
@@ -572,6 +634,7 @@ export function CityViewMap({
         return;
       }
 
+      applyBuildingEdges(e, buildingEdges, edgeWidth);
       setStatus(`Mode ${modeId} · awaiting published earthna product`);
     }
 
@@ -579,7 +642,7 @@ export function CityViewMap({
     return () => {
       cancelled = true;
     };
-  }, [modeId, opacity, ready]);
+  }, [modeId, opacity, ready, buildingEdges, edgeWidth]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", background: "#1a1f1c" }}>
