@@ -103,15 +103,23 @@ export function toArcGisTileTemplate(xyzTemplate: string) {
 
 /**
  * Route PC mosaic tiles through Growa SR / harmonization proxy.
- * mode=truecolor → guided SFIM+HPA; mode=thematic → dissolve 10 m pixel blocks.
+ * Prefer short `sid`+`q` URLs so ArcGIS WebTileLayer does not drop long requests.
  */
 export function toSrProxyTileTemplate(
   pcXyzTemplate: string,
   origin = "",
   mode: "truecolor" | "thematic" = "truecolor",
 ) {
-  const pc = encodeURIComponent(pcXyzTemplate);
   const base = origin.replace(/\/$/, "");
+  const m = pcXyzTemplate.match(
+    /\/mosaic\/([^/?#]+)\/tiles\/WebMercatorQuad\/\{z\}\/\{x\}\/\{y\}(?:\?([^#]*))?/i,
+  );
+  if (m) {
+    const sid = encodeURIComponent(m[1]!);
+    const q = m[2] ? `&q=${encodeURIComponent(m[2])}` : "";
+    return `${base}/api/planetary/sr-tile?z={level}&x={col}&y={row}&mode=${mode}&sid=${sid}${q}`;
+  }
+  const pc = encodeURIComponent(pcXyzTemplate);
   return `${base}/api/planetary/sr-tile?z={level}&x={col}&y={row}&mode=${mode}&pc=${pc}`;
 }
 

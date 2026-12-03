@@ -739,6 +739,8 @@ export function CityViewMap({
               live.underlay.opacity ?? PC_OVERLAY.underlayOpacity,
             ),
             listMode: "hide",
+            // Reload missing tiles when the view settles (helps after PC blips).
+            refreshInterval: 0,
           });
           map.add(under);
           e.overlayUnderlay = under;
@@ -758,6 +760,7 @@ export function CityViewMap({
             copyright: live.copyright,
             opacity: Math.min(op, live.opacity ?? PC_OVERLAY.thematicOpacity),
             listMode: "hide",
+            refreshInterval: 0,
           });
           map.add(layer);
           e.overlay = layer;
