@@ -71,6 +71,34 @@ function showSatelliteBasemap(eng: Engine, groundEdges: boolean) {
   });
   if (eng.edgeLayer) eng.edgeLayer.visible = !!groundEdges;
   eng.satelliteHidden = false;
+  raiseGroundEdges(eng, groundEdges);
+}
+
+/**
+ * Keep black road / park / water linework on top of CGIS + PC overlays
+ * so boundaries stay marked while thematic layers are on.
+ */
+function raiseGroundEdges(eng: Engine, groundEdges: boolean) {
+  const layer = eng.edgeLayer;
+  const map = eng.map;
+  if (!layer || !map) return;
+  layer.visible = !!groundEdges;
+  if (!groundEdges) return;
+  try {
+    // Prefer operational stack (above basemap + WebTile/Feature overlays).
+    const inBasemap = map.basemap?.baseLayers?.indexOf?.(layer) ?? -1;
+    if (inBasemap >= 0) map.basemap.baseLayers.remove(layer);
+    const idx = map.layers?.indexOf?.(layer) ?? -1;
+    if (idx < 0) map.add(layer);
+    const n = map.layers?.length ?? 0;
+    if (n > 0) map.reorder?.(layer, n - 1);
+  } catch {
+    try {
+      map.add(layer);
+    } catch {
+      /* already present */
+    }
+  }
 }
 
 declare global {
@@ -539,8 +567,9 @@ export function CityViewMap({
             portalItem: { id: ESRI.topoItemId },
             title: "Growa | native urban linework",
             visible: false,
-            // Keep satellite readable; this layer is line edges only over imagery.
+            // Line edges only — sits above thematic overlays so parks/roads stay marked.
             opacity: 1,
+            listMode: "hide",
           });
           await layer.load();
           if (cancelled || eng!.destroyed) {
@@ -552,7 +581,8 @@ export function CityViewMap({
           eng!.edgeStyle = absoluteStyle(info.style, info);
           eng!.edgeInfo = info;
           eng!.edgeLayer = layer;
-          map.basemap?.baseLayers?.add(layer);
+          // Operational layer (not basemap) so we can keep it above CGIS / PC tiles.
+          map.add(layer);
         }
         const result = stylizeTopo(eng!.edgeStyle, edgeWidth, "all", {
           overSatellite: true,
@@ -560,8 +590,7 @@ export function CityViewMap({
         if (!result.counts.roads) throw new Error("No road styles found");
         await eng!.edgeLayer.loadStyle(result.style);
         if (cancelled || eng!.destroyed) return;
-        // Do not show road edges while an intelligence raster hid the satellite.
-        eng!.edgeLayer.visible = !eng!.satelliteHidden;
+        raiseGroundEdges(eng!, groundEdges);
         try {
           await view.whenLayerView(eng!.edgeLayer);
         } catch {
@@ -611,6 +640,7 @@ export function CityViewMap({
         // No thematic layer: restore satellite + edges.
         showSatelliteBasemap(e, groundEdges);
         applyBuildingEdges(e, buildingEdges, edgeWidth);
+        raiseGroundEdges(e, groundEdges);
         setStatus("Original 3D city · satellite ground · black building edges");
         return;
       }
@@ -675,6 +705,7 @@ export function CityViewMap({
         );
         if (!cancelled && rev === e.modeRev) {
           applyBuildingEdges(e, buildingEdges, edgeWidth);
+          raiseGroundEdges(e, groundEdges);
           setStatus(`CGIS · ${modeId} · ${govKeys.join(" + ")}`);
         }
         return;
@@ -686,6 +717,7 @@ export function CityViewMap({
         if (!live) {
           showSatelliteBasemap(e, groundEdges);
           applyBuildingEdges(e, buildingEdges, edgeWidth);
+          raiseGroundEdges(e, groundEdges);
           setStatus(`Mode ${modeId} · awaiting published earthna product`);
           return;
         }
@@ -731,15 +763,18 @@ export function CityViewMap({
           e.overlay = layer;
         }
         applyBuildingEdges(e, buildingEdges, edgeWidth);
+        // Edges last: parks, roads, water stay drawn on top of every overlay.
+        raiseGroundEdges(e, groundEdges);
         if (!cancelled && rev === e.modeRev) {
           setStatus(
             live.underlay
-              ? `${live.title} · SR + thematic smooth · 2D sat visible`
-              : `${live.title} · thematic smooth · 2D sat visible`,
+              ? `${live.title} · SR + edges on top · 2D sat visible`
+              : `${live.title} · edges on top · 2D sat visible`,
           );
         }
       } catch (err) {
         showSatelliteBasemap(e, groundEdges);
+        raiseGroundEdges(e, groundEdges);
         if (!cancelled && rev === e.modeRev) {
           setStatus(
             `Planetary Computer unavailable · ${err instanceof Error ? err.message : "error"}`,

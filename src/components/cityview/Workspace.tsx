@@ -378,7 +378,7 @@ export function Workspace({
           </h1>
           <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: 13 }}>
             {active?.description ??
-              "Satellite ground + 3D city with black building edges. Click a layer to activate; click again to turn it off."}
+              "Satellite ground + 3D city with black building edges. Road/park outlines stay on top when layers are on. Click a layer to activate; click again to turn it off."}
           </p>
         </div>
         <div style={{ borderBottom: "1px solid var(--border)" }}>
