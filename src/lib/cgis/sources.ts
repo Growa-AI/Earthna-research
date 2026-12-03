@@ -1,6 +1,7 @@
 export const GOVBASE =
   "https://services.gisqatar.org.qa/server/rest/services/Vector/";
 
+/** @deprecated Prefer `GOVCAT` / `officialUrl(key)` from `@/lib/cgis/catalog`. */
 export const CGIS_SOURCES = [
   {
     key: "parks",

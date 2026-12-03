@@ -26,12 +26,17 @@ export function Workspace({
   studyAreas: StudyAreaRow[];
   role: string | null;
 }) {
-  const [modeId, setModeId] = useState(layers[0]?.mode_id ?? "city");
-  const [scope, setScope] = useState<"doha" | "qatar">("qatar");
+  const preferred =
+    layers.find((l) => l.mode_id === "city")?.mode_id ?? layers[0]?.mode_id ?? "city";
+  const [modeId, setModeId] = useState(preferred);
+  const [scope, setScope] = useState<"doha" | "qatar">("doha");
   const [panel, setPanel] = useState<"layers" | "bounds" | "time" | "display" | "data">("layers");
   const [year, setYear] = useState(2024);
   const [season, setSeason] = useState("summer");
   const [opacity, setOpacity] = useState(78);
+  const [groundEdges, setGroundEdges] = useState(true);
+  const [buildingEdges, setBuildingEdges] = useState(true);
+  const [edgeWidth, setEdgeWidth] = useState(1.4);
   const [query, setQuery] = useState("");
   const [esriToken, setEsriToken] = useState<string | null>(null);
 
@@ -89,7 +94,7 @@ export function Workspace({
                   fontSize: 11,
                   fontWeight: 700,
                   textTransform: "capitalize",
-                  background: panel === id ? "#286f49" : "#fff",
+                  background: panel === id ? "var(--growa-ink)" : "#fff",
                   color: panel === id ? "#fff" : "var(--ink)",
                   cursor: "pointer",
                 }}
@@ -139,7 +144,7 @@ export function Workspace({
                           borderRadius: 8,
                           padding: 10,
                           marginBottom: 6,
-                          background: modeId === l.mode_id ? "#edf4ee" : "#fff",
+                          background: modeId === l.mode_id ? "var(--growa-cream)" : "#fff",
                           cursor: "pointer",
                         }}
                       >
@@ -149,7 +154,7 @@ export function Workspace({
                             style={{
                               width: 10,
                               height: 10,
-                              borderRadius: 99,
+                              borderRadius: 2,
                               background: l.color,
                               marginTop: 4,
                             }}
@@ -240,8 +245,37 @@ export function Workspace({
                   style={{ width: "100%", marginTop: 8 }}
                 />
               </label>
+              <label style={{ fontSize: 12, fontWeight: 650 }}>
+                Edge weight ({edgeWidth.toFixed(1)})
+                <input
+                  type="range"
+                  min={0.7}
+                  max={3}
+                  step={0.1}
+                  value={edgeWidth}
+                  onChange={(e) => setEdgeWidth(Number(e.target.value))}
+                  style={{ width: "100%", marginTop: 8 }}
+                />
+              </label>
+              <label className="check" style={{ fontSize: 13, display: "flex", gap: 8, alignItems: "center" }}>
+                <input
+                  type="checkbox"
+                  checked={buildingEdges}
+                  onChange={(e) => setBuildingEdges(e.target.checked)}
+                />
+                Black 3D building edges
+              </label>
+              <label className="check" style={{ fontSize: 13, display: "flex", gap: 8, alignItems: "center" }}>
+                <input
+                  type="checkbox"
+                  checked={groundEdges}
+                  onChange={(e) => setGroundEdges(e.target.checked)}
+                />
+                Black roads, parks &amp; water edges
+              </label>
               <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
-                Building edges stay on by default. Adaptive GPU profiles follow device capability.
+                Ground plane is satellite (hybrid). Building shadows follow sun lighting. Edges match
+                the V18 HTML prototype.
               </p>
             </div>
           )}
@@ -272,11 +306,11 @@ export function Workspace({
           <div
             style={{
               display: "flex",
-              background: "#fff",
-              border: "1px solid var(--border)",
-              borderRadius: 9,
-              padding: 3,
-              gap: 3,
+              background: "var(--growa-cream)",
+              borderRadius: 999,
+              padding: 0,
+              gap: 0,
+              overflow: "hidden",
             }}
           >
             {(["doha", "qatar"] as const).map((s) => (
@@ -285,13 +319,13 @@ export function Workspace({
                 onClick={() => setScope(s)}
                 style={{
                   border: 0,
-                  borderRadius: 7,
-                  padding: "8px 12px",
-                  fontWeight: 700,
+                  borderRadius: 999,
+                  padding: "8px 14px",
+                  fontWeight: 500,
                   textTransform: "uppercase",
-                  fontSize: 11,
-                  background: scope === s ? "#286f49" : "transparent",
-                  color: scope === s ? "#fff" : "var(--ink)",
+                  fontSize: 12,
+                  background: scope === s ? "var(--growa-ink)" : "transparent",
+                  color: scope === s ? "#fff" : "var(--growa-ink)",
                   cursor: "pointer",
                 }}
               >
@@ -303,7 +337,15 @@ export function Workspace({
             {active?.status ?? "unknown"}
           </Badge>
         </div>
-        <CityViewMap modeId={modeId} scope={scope} apiKey={esriToken} />
+        <CityViewMap
+          modeId={modeId}
+          scope={scope}
+          apiKey={esriToken}
+          opacity={opacity}
+          groundEdges={groundEdges}
+          buildingEdges={buildingEdges}
+          edgeWidth={edgeWidth}
+        />
       </section>
 
       <aside style={{ borderLeft: "1px solid var(--border)", background: "#fff", overflow: "auto" }}>
@@ -322,6 +364,14 @@ export function Workspace({
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Scope</dt>
               <dd style={{ margin: 0 }}>{scope.toUpperCase()}</dd>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>View</dt>
+              <dd style={{ margin: 0 }}>{scope === "doha" ? "3D West Bay" : "National top"}</dd>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>Basemap</dt>
+              <dd style={{ margin: 0 }}>Satellite hybrid</dd>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Time</dt>
