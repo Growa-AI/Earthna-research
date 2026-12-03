@@ -122,39 +122,48 @@ export function stylizeTopo(
     l.paint = l.paint || {};
     l.layout = l.layout || {};
 
+    // Over satellite: keep imagery fully readable — only black line edges, no fills/labels.
+    if (opts?.overSatellite) {
+      if (l.type === "background") {
+        l.paint["background-opacity"] = 0;
+        rows.push(l);
+        continue;
+      }
+      if (l.type === "symbol" || l.type === "raster") {
+        l.layout.visibility = "none";
+        rows.push(l);
+        continue;
+      }
+      if (l.type === "fill" || l.type === "fill-extrusion") {
+        // Park/water/land fills wash out satellite; keep only a thin outline via line layers.
+        l.layout.visibility = "none";
+        if (parkRE.test(k)) counts.parks++;
+        else if (waterRE.test(k)) counts.water++;
+        else if (landRE.test(k)) counts.land++;
+        rows.push(l);
+        continue;
+      }
+    }
+
     if (l.type === "fill" && /building/.test(k) && !/building landuse/.test(k)) {
       l.layout.visibility = "none";
       rows.push(l);
       continue;
     }
 
-    // Over satellite: hide opaque land fills so imagery stays visible.
-    if (opts?.overSatellite && l.type === "background") {
-      l.paint["background-opacity"] = 0;
-      rows.push(l);
-      continue;
-    }
-
     if (l.type === "fill" && (waterRE.test(k) || parkRE.test(k) || landRE.test(k))) {
-      if (opts?.overSatellite && landRE.test(k) && !parkRE.test(k) && !waterRE.test(k)) {
-        l.layout.visibility = "none";
-        rows.push(l);
-        continue;
-      }
       if (waterRE.test(k)) {
         l.paint["fill-color"] = waterFill;
-        if (opts?.overSatellite) l.paint["fill-opacity"] = 0.35;
         counts.water++;
       } else if (parkRE.test(k)) {
         l.paint["fill-color"] = parkFill;
-        l.paint["fill-opacity"] = opts?.overSatellite ? 0.45 : 1;
         counts.parks++;
       } else {
         counts.land++;
-        if (opts?.overSatellite) l.paint["fill-opacity"] = 0.15;
       }
       l.paint["fill-outline-color"] = ink;
       l.paint["fill-antialias"] = true;
+      if (parkRE.test(k) || waterRE.test(k)) l.paint["fill-opacity"] = 1;
       rows.push(l);
       continue;
     }

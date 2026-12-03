@@ -6,8 +6,8 @@ export const ESRI = {
     process.env.ARCGIS_WEBSCENE_ID || "789e93843c704ba3a1fa7a84d59bc5c7",
   /** Esri World Topographic vector style — used for black road / park / water edges. */
   topoItemId: "7dc6cea0b1764a1f9af2e679f642f0f5",
-  /** Realistic ground under the 3D city. */
-  satelliteBasemap: "hybrid" as const,
+  /** Clear satellite ground under the 3D city (not hybrid — hybrid labels wash imagery). */
+  satelliteBasemap: "satellite" as const,
 } as const;
 
 export const SERVICES = {

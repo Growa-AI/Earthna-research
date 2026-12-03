@@ -32,15 +32,15 @@ export function Workspace({
     layers.find((l) => l.mode_id === "city")?.mode_id ??
     layers[0]?.mode_id ??
     "gov_green";
-  const [modeId, setModeId] = useState(preferred);
+  const [modeId, setModeId] = useState<string | null>(preferred);
   const [scope, setScope] = useState<"doha" | "qatar">("doha");
   const [panel, setPanel] = useState<"layers" | "bounds" | "time" | "display" | "data">("layers");
   const [year, setYear] = useState(2024);
   const [season, setSeason] = useState("summer");
-  const [opacity, setOpacity] = useState(78);
+  const [opacity, setOpacity] = useState(55);
   const [groundEdges, setGroundEdges] = useState(true);
   const [buildingEdges, setBuildingEdges] = useState(true);
-  const [edgeWidth, setEdgeWidth] = useState(1.4);
+  const [edgeWidth, setEdgeWidth] = useState(2.4);
   const [query, setQuery] = useState("");
   const [esriToken, setEsriToken] = useState<string | null>(null);
 
@@ -60,9 +60,13 @@ export function Workspace({
   }, []);
 
   const active = useMemo(
-    () => layers.find((l) => l.mode_id === modeId) ?? layers[0],
+    () => (modeId ? layers.find((l) => l.mode_id === modeId) ?? null : null),
     [layers, modeId],
   );
+
+  function toggleMode(id: string) {
+    setModeId((prev) => (prev === id ? null : id));
+  }
 
   const filtered = layers.filter(
     (l) =>
@@ -140,7 +144,13 @@ export function Workspace({
                     .map((l) => (
                       <button
                         key={l.id}
-                        onClick={() => setModeId(l.mode_id)}
+                        onClick={() => toggleMode(l.mode_id)}
+                        aria-pressed={modeId === l.mode_id}
+                        title={
+                          modeId === l.mode_id
+                            ? "Click to turn layer off"
+                            : "Click to turn layer on"
+                        }
                         style={{
                           width: "100%",
                           textAlign: "left",
@@ -278,8 +288,8 @@ export function Workspace({
                 Black roads, parks &amp; water edges
               </label>
               <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
-                Ground plane is satellite (hybrid). Building shadows follow sun lighting. Edges match
-                the V18 HTML prototype.
+                Ground plane is clear satellite imagery. Building shadows follow sun lighting. Edge
+                lines are black strokes only so they do not wash out the basemap.
               </p>
             </div>
           )}
@@ -337,12 +347,12 @@ export function Workspace({
               </button>
             ))}
           </div>
-          <Badge tone={active?.status === "validated" ? "ok" : "warn"}>
-            {active?.status ?? "unknown"}
+          <Badge tone={!active ? "neutral" : active.status === "validated" ? "ok" : "warn"}>
+            {active?.status ?? "off"}
           </Badge>
         </div>
         <CityViewMap
-          modeId={modeId}
+          modeId={modeId ?? "city"}
           scope={scope}
           apiKey={esriToken}
           opacity={opacity}
@@ -357,9 +367,12 @@ export function Workspace({
           <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1, color: "var(--muted)" }}>
             DETAILS
           </div>
-          <h1 style={{ margin: "6px 0 0", fontSize: 18 }}>{active?.name ?? "No layer"}</h1>
+          <h1 style={{ margin: "6px 0 0", fontSize: 18 }}>
+            {active?.name ?? "No thematic layer"}
+          </h1>
           <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: 13 }}>
-            {active?.description}
+            {active?.description ??
+              "Satellite ground + 3D city with black building edges. Click a layer to activate; click again to turn it off."}
           </p>
         </div>
         <div style={{ padding: 16, borderBottom: "1px solid var(--border)" }}>
@@ -375,7 +388,7 @@ export function Workspace({
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Basemap</dt>
-              <dd style={{ margin: 0 }}>Satellite hybrid</dd>
+              <dd style={{ margin: 0 }}>Satellite</dd>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Time</dt>

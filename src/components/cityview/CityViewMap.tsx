@@ -271,7 +271,7 @@ export function CityViewMap({
   opacity = 78,
   groundEdges = true,
   buildingEdges = true,
-  edgeWidth = 1.4,
+  edgeWidth = 2.4,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine | null>(null);
@@ -312,14 +312,14 @@ export function CityViewMap({
         await map.load();
         if (cancelled) return;
 
-        // Satellite / hybrid under the 3D city — more realistic ground plane.
+        // Clear satellite under the 3D city.
         try {
           map.basemap =
             typeof arc.Basemap?.fromId === "function"
               ? arc.Basemap.fromId(ESRI.satelliteBasemap)
               : ESRI.satelliteBasemap;
         } catch {
-          map.basemap = "hybrid";
+          map.basemap = "satellite";
         }
 
         const cam = CAMERAS.westbay;
@@ -487,7 +487,8 @@ export function CityViewMap({
             portalItem: { id: ESRI.topoItemId },
             title: "Growa | native urban linework",
             visible: false,
-            opacity: 0.92,
+            // Keep satellite readable; this layer is line edges only over imagery.
+            opacity: 1,
           });
           await layer.load();
           if (cancelled || eng!.destroyed) {
