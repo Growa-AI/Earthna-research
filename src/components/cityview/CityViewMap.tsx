@@ -38,6 +38,8 @@ type Engine = {
   originals: Map<ArcAny, { renderer: ArcAny; visible: boolean }>;
   govLayers: Map<string, ArcAny>;
   overlay: ArcAny | null;
+  /** Harmonized PC visual under thematic intelligence. */
+  overlayUnderlay: ArcAny | null;
   edgeLayer: ArcAny | null;
   edgeStyle: ArcAny | null;
   edgeInfo: ArcAny | null;
@@ -416,6 +418,7 @@ export function CityViewMap({
           originals,
           govLayers: new Map(),
           overlay: null,
+          overlayUnderlay: null,
           edgeLayer: null,
           edgeStyle: null,
           edgeInfo: null,
@@ -579,16 +582,18 @@ export function CityViewMap({
       const { map, arc, govLayers, view } = e;
       const op = Math.max(0.2, Math.min(1, opacity / 100));
 
-      // Hide previous thematic overlay.
-      if (e.overlay) {
+      // Hide previous PC underlay + thematic overlay.
+      for (const key of ["overlay", "overlayUnderlay"] as const) {
+        const layer = e[key];
+        if (!layer) continue;
         try {
-          e.overlay.visible = false;
-          map.remove(e.overlay);
-          e.overlay.destroy?.();
+          layer.visible = false;
+          map.remove(layer);
+          layer.destroy?.();
         } catch {
           /* ignore */
         }
-        e.overlay = null;
+        e[key] = null;
       }
       for (const [, layer] of govLayers) layer.visible = false;
 
@@ -667,7 +672,7 @@ export function CityViewMap({
 
       // Intelligence from Microsoft Planetary Computer mosaics (not Esri ImageServer).
       try {
-        const live = await planetaryIntelligenceLayer(modeId, year, season);
+        const live = await planetaryIntelligenceLayer(modeId, year, season, scope);
         if (!live) {
           showSatelliteBasemap(e, groundEdges);
           applyBuildingEdges(e, buildingEdges, edgeWidth);
@@ -676,20 +681,37 @@ export function CityViewMap({
         }
         if (cancelled || rev !== e.modeRev) return;
         setStatus(`Loading ${live.title}…`);
-        // Hide PC true-colour basemap so the intelligence mosaic reads clearly.
+        // Hide Esri satellite — PC harmonized visual is the photographic ground.
         hideSatelliteBasemap(e);
+
+        if (live.underlay) {
+          const under = new arc.WebTileLayer({
+            urlTemplate: toArcGisTileTemplate(live.underlay.tileTemplate),
+            title: live.underlay.title,
+            copyright: live.underlay.copyright,
+            opacity: 1,
+            listMode: "hide",
+          });
+          map.add(under);
+          e.overlayUnderlay = under;
+        }
+
         const layer = new arc.WebTileLayer({
           urlTemplate: toArcGisTileTemplate(live.tileTemplate),
           title: live.title,
           copyright: live.copyright,
-          opacity: Math.max(op, live.opacity ?? 0.9),
+          opacity: Math.min(op, live.opacity ?? 0.6),
           listMode: "hide",
         });
         map.add(layer);
         e.overlay = layer;
         applyBuildingEdges(e, buildingEdges, edgeWidth);
         if (!cancelled && rev === e.modeRev) {
-          setStatus(`${live.title} · basemap hidden`);
+          setStatus(
+            live.underlay
+              ? `${live.title} · PC harmonized ~2.5 m visual`
+              : `${live.title} · basemap hidden`,
+          );
         }
       } catch (err) {
         showSatelliteBasemap(e, groundEdges);
@@ -705,7 +727,7 @@ export function CityViewMap({
     return () => {
       cancelled = true;
     };
-  }, [modeId, opacity, ready, buildingEdges, edgeWidth, year, season, groundEdges]);
+  }, [modeId, opacity, ready, buildingEdges, edgeWidth, year, season, groundEdges, scope]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", background: "#1a1f1c" }}>

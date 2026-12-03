@@ -292,8 +292,8 @@ export function Workspace({
                 Black roads, parks &amp; water edges
               </label>
               <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
-                Ground plane is Esri satellite imagery. Intelligence layers use Microsoft
-                Planetary Computer mosaics. Edge lines are black strokes only.
+                Ground plane is Esri satellite. Planetary Computer intelligence uses a
+                harmonized Sentinel-2 visual (~2.5 m look) under thematic mosaics.
               </p>
             </div>
           )}
@@ -427,9 +427,9 @@ export function Workspace({
         <div style={{ padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Scientific boundary</div>
           <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.5 }}>
-            Official CGIS layers use Qatar GIS. Satellite observation and thermal intelligence use
-            Microsoft Planetary Computer mosaics (Sentinel-2, IO LULC, Landsat). Hotspot / UTFVI are
-            LST previews until validated earthna products are published.
+            Official CGIS layers use Qatar GIS. PC observation layers sit on a low-cloud,
+            color-harmonized Sentinel-2 visual (cubic upsample for a ~2.5 m look) with NDVI /
+            NDMI / LULC / Landsat on top. Hotspot / UTFVI remain LST previews until validated.
           </p>
         </div>
       </aside>

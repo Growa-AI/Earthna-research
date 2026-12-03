@@ -6,6 +6,11 @@ export const PLANETARY = {
   copyrightVisual: "Microsoft Planetary Computer · ESA Sentinel-2",
   copyrightLulc: "Microsoft Planetary Computer · Impact Observatory",
   copyrightLandsat: "Microsoft Planetary Computer · USGS Landsat",
+  /**
+   * Presentation profile: cubic upsample + mild tone curve so 10 m Sentinel-2
+   * reads closer to a seamless ~2.5 m commercial look at city zoom.
+   */
+  colorFormula: "sigmoidal RGB 4.5 0.42, saturation 1.18",
 } as const;
 
 type MosaicBody = {
@@ -13,21 +18,29 @@ type MosaicBody = {
   bbox: number[];
   datetime?: string;
   query?: Record<string, unknown>;
+  sortby?: Array<{ field: string; direction: "asc" | "desc" }>;
 };
 
 type RenderParams = Record<string, string | number | boolean | string[]>;
+
+export type PlanetaryScope = "doha" | "qatar";
 
 const mosaicCache = new Map<string, string>();
 const tileCache = new Map<string, string>();
 
 function seasonDatetime(year: number, season: string): string {
+  // Narrow windows → fewer scenes → more seamless / “harmonized” mosaics.
   if (season === "summer") {
-    return `${year}-06-01T00:00:00Z/${year}-09-01T00:00:00Z`;
+    return `${year}-06-15T00:00:00Z/${year}-08-15T00:00:00Z`;
   }
   if (season === "winter") {
-    return `${year}-01-01T00:00:00Z/${year}-03-01T00:00:00Z`;
+    return `${year}-01-10T00:00:00Z/${year}-02-28T00:00:00Z`;
   }
   return `${year}-01-01T00:00:00Z/${year + 1}-01-01T00:00:00Z`;
+}
+
+function bboxFor(scope: PlanetaryScope = "qatar"): number[] {
+  return scope === "doha" ? [...BOXES.doha] : [...BOXES.qatar];
 }
 
 function cacheKey(parts: unknown[]) {
@@ -93,13 +106,40 @@ export type PlanetaryLayerSpec = {
   copyright: string;
   tileTemplate: string;
   opacity?: number;
+  /** Optional photographic underlay (harmonized Sentinel-2 visual). */
+  underlay?: PlanetaryLayerSpec;
 };
+
+async function registerClearSentinel(
+  year: number,
+  season: string,
+  scope: PlanetaryScope,
+  cloudLt = 8,
+): Promise<string> {
+  return registerMosaic({
+    collections: ["sentinel-2-l2a"],
+    bbox: bboxFor(scope),
+    datetime: seasonDatetime(year, season),
+    query: { "eo:cloud_cover": { lt: cloudLt } },
+    sortby: [{ field: "eo:cloud_cover", direction: "asc" }],
+  });
+}
+
+/** Harmonized true-colour look — cubic resample + tone curve for a ~2.5 m feel. */
+function harmonizedVisualParams(): RenderParams {
+  return {
+    collection: "sentinel-2-l2a",
+    assets: "visual",
+    asset_bidx: "visual|1,2,3",
+    nodata: 0,
+    resampling: "cubic",
+    color_formula: PLANETARY.colorFormula,
+  };
+}
 
 /**
  * TiTiler `normalizedIndex` = (band2 - band1) / (band2 + band1).
- * Pass assets in [denominator-side, numerator-side] order:
- * NDVI (NIR-Red)/(NIR+Red) → B04, B08
- * NDMI (NIR-SWIR)/(NIR+SWIR) → B11, B08
+ * NDVI → B04, B08 · NDMI → B11, B08
  */
 function normalizedIndexParams(
   assets: [string, string],
@@ -113,45 +153,49 @@ function normalizedIndexParams(
     asset_as_band: true,
     colormap_name: colormap,
     rescale,
+    resampling: "cubic",
   };
 }
 
-/** True-colour Sentinel-2 mosaic for Qatar — optional ground under the 3D city. */
+async function buildHarmonizedVisual(
+  year: number,
+  season: string,
+  scope: PlanetaryScope,
+): Promise<PlanetaryLayerSpec> {
+  const searchId = await registerClearSentinel(year, season, scope, 8);
+  const tileTemplate = await mosaicTileTemplate(searchId, harmonizedVisualParams());
+  return {
+    title: `PC · Harmonized Sentinel-2 (~2.5 m look · ${season} ${year})`,
+    copyright: PLANETARY.copyrightVisual,
+    tileTemplate,
+    opacity: 1,
+  };
+}
+
+/** True-colour Sentinel-2 mosaic — optional ground / PC underlay. */
 export async function planetarySatelliteBasemap(
   year = 2024,
   season = "summer",
+  scope: PlanetaryScope = "doha",
 ): Promise<PlanetaryLayerSpec> {
-  const searchId = await registerMosaic({
-    collections: ["sentinel-2-l2a"],
-    bbox: [...BOXES.qatar],
-    datetime: seasonDatetime(year, season),
-    query: { "eo:cloud_cover": { lt: 20 } },
-  });
-  const tileTemplate = await mosaicTileTemplate(searchId, {
-    collection: "sentinel-2-l2a",
-    assets: "visual",
-    asset_bidx: "visual|1,2,3",
-    nodata: 0,
-  });
-  return {
-    title: `Planetary Computer · Sentinel-2 (${season} ${year})`,
-    copyright: PLANETARY.copyrightVisual,
-    tileTemplate,
-  };
+  return buildHarmonizedVisual(year, season, scope);
 }
 
 /**
- * Intelligence overlays from Planetary Computer collections.
- * Returns null for non-imagery modes.
+ * Intelligence overlays from Planetary Computer.
+ * Thematic products sit on a harmonized Sentinel-2 visual underlay so the
+ * scene keeps a seamless ~2.5 m photographic look.
  */
 export async function planetaryIntelligenceLayer(
   modeId: string,
   year = 2024,
   season = "summer",
+  scope: PlanetaryScope = "doha",
 ): Promise<PlanetaryLayerSpec | null> {
-  const bbox = [...BOXES.qatar];
+  const bbox = bboxFor(scope);
   const datetime = seasonDatetime(year, season);
-  const y = Math.min(year, 2023); // io-lulc annual often lags one year
+  const y = Math.min(year, 2023);
+  const underlay = await buildHarmonizedVisual(year, season, scope);
 
   switch (modeId) {
     case "landcover":
@@ -165,6 +209,7 @@ export async function planetaryIntelligenceLayer(
         collection: "io-lulc-annual-v02",
         assets: "data",
         colormap_name: "io-lulc-9-class",
+        resampling: "cubic",
       });
       return {
         title:
@@ -173,17 +218,12 @@ export async function planetaryIntelligenceLayer(
             : `PC · Land cover (IO LULC ${y})`,
         copyright: PLANETARY.copyrightLulc,
         tileTemplate,
-        opacity: 0.92,
+        opacity: 0.62,
+        underlay,
       };
     }
     case "ndvi": {
-      const searchId = await registerMosaic({
-        collections: ["sentinel-2-l2a"],
-        bbox,
-        datetime,
-        query: { "eo:cloud_cover": { lt: 25 } },
-      });
-      // (B08 - B04) / (B08 + B04)
+      const searchId = await registerClearSentinel(year, season, scope, 10);
       const tileTemplate = await mosaicTileTemplate(
         searchId,
         normalizedIndexParams(["B04", "B08"], "rdylgn", "-0.2,0.8"),
@@ -192,17 +232,12 @@ export async function planetaryIntelligenceLayer(
         title: `PC · NDVI (${season} ${year})`,
         copyright: PLANETARY.copyrightVisual,
         tileTemplate,
-        opacity: 0.92,
+        opacity: 0.58,
+        underlay,
       };
     }
     case "ndmi": {
-      const searchId = await registerMosaic({
-        collections: ["sentinel-2-l2a"],
-        bbox,
-        datetime,
-        query: { "eo:cloud_cover": { lt: 25 } },
-      });
-      // (B08 - B11) / (B08 + B11)
+      const searchId = await registerClearSentinel(year, season, scope, 10);
       const tileTemplate = await mosaicTileTemplate(
         searchId,
         normalizedIndexParams(["B11", "B08"], "rdylbu", "-0.5,0.5"),
@@ -211,7 +246,8 @@ export async function planetaryIntelligenceLayer(
         title: `PC · NDMI (${season} ${year})`,
         copyright: PLANETARY.copyrightVisual,
         tileTemplate,
-        opacity: 0.92,
+        opacity: 0.58,
+        underlay,
       };
     }
     case "heat":
@@ -221,7 +257,8 @@ export async function planetaryIntelligenceLayer(
         collections: ["landsat-c2-l2"],
         bbox,
         datetime,
-        query: { "eo:cloud_cover": { lt: 40 } },
+        query: { "eo:cloud_cover": { lt: 25 } },
+        sortby: [{ field: "eo:cloud_cover", direction: "asc" }],
       });
       const tileTemplate = await mosaicTileTemplate(searchId, {
         collection: "landsat-c2-l2",
@@ -229,6 +266,7 @@ export async function planetaryIntelligenceLayer(
         rescale: "290,330",
         colormap_name: "thermal",
         asset_as_band: true,
+        resampling: "cubic",
       });
       const label =
         modeId === "heat"
@@ -240,7 +278,8 @@ export async function planetaryIntelligenceLayer(
         title: `PC · ${label} (${season} ${year})`,
         copyright: PLANETARY.copyrightLandsat,
         tileTemplate,
-        opacity: 0.92,
+        opacity: 0.55,
+        underlay,
       };
     }
     default:
