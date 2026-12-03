@@ -4,9 +4,10 @@
 **Baseline:** Growa CityView V18 interactive prototype  
 **Contractual reference:** Qatar Foundation / Earthna SOW — *Resilient Urban Green Spaces in Hot and Arid Regions*  
 **Target delivery:** January 2027 (SOW)  
-**Platform backbone:** existing Supabase project **`growagov`** (`qczaynvalytoqesfwdue`) + Growa Next.js gov app
+**Platform backbone:** existing Supabase project **`growagov`** (`qczaynvalytoqesfwdue`) + this repo’s Next.js CityView app  
+**App guide:** [`docs/APP.md`](./APP.md)
 
-This document explains how to turn the standalone HTML preview into a product hosted on the same identity, tenancy and ops stack as Growa Gov — not a separate Supabase project.
+This document explains how to turn the standalone HTML preview into a product hosted on the same identity, tenancy and ops stack as Growa Gov — not a separate Supabase project. The runnable app now lives in this repository (`npm run dev`).
 
 ---
 

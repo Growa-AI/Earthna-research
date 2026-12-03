@@ -1,0 +1,352 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState } from "react";
+import { Badge } from "@/components/ui/Badge";
+import type { LayerCatalogueRow, StudyAreaRow } from "@/lib/earthna/types";
+
+const CityViewMap = dynamic(
+  () => import("./CityViewMap").then((m) => m.CityViewMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div style={{ height: "100%", display: "grid", placeItems: "center", color: "var(--muted)" }}>
+        Preparing 3D workspace…
+      </div>
+    ),
+  },
+);
+
+export function Workspace({
+  layers,
+  studyAreas,
+  role,
+}: {
+  layers: LayerCatalogueRow[];
+  studyAreas: StudyAreaRow[];
+  role: string | null;
+}) {
+  const [modeId, setModeId] = useState(layers[0]?.mode_id ?? "city");
+  const [scope, setScope] = useState<"doha" | "qatar">("qatar");
+  const [panel, setPanel] = useState<"layers" | "bounds" | "time" | "display" | "data">("layers");
+  const [year, setYear] = useState(2024);
+  const [season, setSeason] = useState("summer");
+  const [opacity, setOpacity] = useState(78);
+  const [query, setQuery] = useState("");
+  const [esriToken, setEsriToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/esri/token")
+      .then((r) => r.json())
+      .then((j) => {
+        if (!cancelled) setEsriToken(j.token ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setEsriToken(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const active = useMemo(
+    () => layers.find((l) => l.mode_id === modeId) ?? layers[0],
+    [layers, modeId],
+  );
+
+  const filtered = layers.filter(
+    (l) =>
+      !query ||
+      l.name.toLowerCase().includes(query.toLowerCase()) ||
+      l.group_name.toLowerCase().includes(query.toLowerCase()),
+  );
+
+  const groups = [...new Set(filtered.map((l) => l.group_name))];
+
+  return (
+    <div
+      className="cityview-workspace"
+      style={{
+        display: "grid",
+        gridTemplateColumns: "280px minmax(0, 1fr) 300px",
+        height: "calc(100vh - 64px)",
+        gap: 0,
+      }}
+    >
+      <aside style={{ borderRight: "1px solid var(--border)", background: "#fff", overflow: "auto" }}>
+        <div style={{ padding: 14, borderBottom: "1px solid var(--border)" }}>
+          <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+            {(["layers", "bounds", "time", "display", "data"] as const).map((id) => (
+              <button
+                key={id}
+                onClick={() => setPanel(id)}
+                style={{
+                  flex: 1,
+                  border: "1px solid var(--border)",
+                  borderRadius: 7,
+                  padding: "7px 4px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  textTransform: "capitalize",
+                  background: panel === id ? "#286f49" : "#fff",
+                  color: panel === id ? "#fff" : "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                {id}
+              </button>
+            ))}
+          </div>
+          {panel === "layers" && (
+            <>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search layers"
+                style={{
+                  width: "100%",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  padding: "9px 10px",
+                  marginBottom: 10,
+                }}
+              />
+              {groups.map((g) => (
+                <div key={g} style={{ marginBottom: 12 }}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 800,
+                      letterSpacing: 1,
+                      textTransform: "uppercase",
+                      color: "var(--muted)",
+                      marginBottom: 6,
+                    }}
+                  >
+                    {g}
+                  </div>
+                  {filtered
+                    .filter((l) => l.group_name === g)
+                    .map((l) => (
+                      <button
+                        key={l.id}
+                        onClick={() => setModeId(l.mode_id)}
+                        style={{
+                          width: "100%",
+                          textAlign: "left",
+                          border: "1px solid var(--border)",
+                          borderRadius: 8,
+                          padding: 10,
+                          marginBottom: 6,
+                          background: modeId === l.mode_id ? "#edf4ee" : "#fff",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                          <strong style={{ fontSize: 13 }}>{l.name}</strong>
+                          <span
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 99,
+                              background: l.color,
+                              marginTop: 4,
+                            }}
+                          />
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                          {l.tag} · {l.status}
+                        </div>
+                      </button>
+                    ))}
+                </div>
+              ))}
+            </>
+          )}
+          {panel === "bounds" && (
+            <div style={{ display: "grid", gap: 8 }}>
+              {studyAreas.map((a) => (
+                <div
+                  key={a.id}
+                  style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}
+                >
+                  <strong style={{ fontSize: 13 }}>{a.name}</strong>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                    {a.kind} · {a.is_official ? "official" : "preliminary"}
+                  </div>
+                  {a.notes && (
+                    <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>{a.notes}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {panel === "time" && (
+            <div style={{ display: "grid", gap: 12 }}>
+              <label style={{ fontSize: 12, fontWeight: 650 }}>
+                Year
+                <input
+                  type="number"
+                  min={2017}
+                  max={2026}
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    marginTop: 6,
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    padding: 9,
+                  }}
+                />
+              </label>
+              <label style={{ fontSize: 12, fontWeight: 650 }}>
+                Season
+                <select
+                  value={season}
+                  onChange={(e) => setSeason(e.target.value)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    marginTop: 6,
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    padding: 9,
+                  }}
+                >
+                  <option value="summer">Summer</option>
+                  <option value="winter">Winter</option>
+                  <option value="annual">Annual</option>
+                </select>
+              </label>
+              <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
+                Time windows apply to satellite/thermal product layers. CGIS layers are current
+                published records.
+              </p>
+            </div>
+          )}
+          {panel === "display" && (
+            <div style={{ display: "grid", gap: 12 }}>
+              <label style={{ fontSize: 12, fontWeight: 650 }}>
+                Thematic opacity ({opacity}%)
+                <input
+                  type="range"
+                  min={20}
+                  max={100}
+                  value={opacity}
+                  onChange={(e) => setOpacity(Number(e.target.value))}
+                  style={{ width: "100%", marginTop: 8 }}
+                />
+              </label>
+              <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
+                Building edges stay on by default. Adaptive GPU profiles follow device capability.
+              </p>
+            </div>
+          )}
+          {panel === "data" && (
+            <div style={{ display: "grid", gap: 10, fontSize: 13, color: "var(--muted)" }}>
+              <p style={{ margin: 0 }}>
+                Validated research products are published into <code>earthna.*</code> on growagov.
+                Live CGIS/Esri remain reference layers until EO workers publish validated releases.
+              </p>
+              <p style={{ margin: 0 }}>Role: {role ?? "none"}</p>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <section style={{ position: "relative", minWidth: 0 }}>
+        <div
+          style={{
+            position: "absolute",
+            top: 12,
+            left: 12,
+            zIndex: 3,
+            display: "flex",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              background: "#fff",
+              border: "1px solid var(--border)",
+              borderRadius: 9,
+              padding: 3,
+              gap: 3,
+            }}
+          >
+            {(["doha", "qatar"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setScope(s)}
+                style={{
+                  border: 0,
+                  borderRadius: 7,
+                  padding: "8px 12px",
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  fontSize: 11,
+                  background: scope === s ? "#286f49" : "transparent",
+                  color: scope === s ? "#fff" : "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <Badge tone={active?.status === "validated" ? "ok" : "warn"}>
+            {active?.status ?? "unknown"}
+          </Badge>
+        </div>
+        <CityViewMap modeId={modeId} scope={scope} apiKey={esriToken} />
+      </section>
+
+      <aside style={{ borderLeft: "1px solid var(--border)", background: "#fff", overflow: "auto" }}>
+        <div style={{ padding: 16, borderBottom: "1px solid var(--border)" }}>
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1, color: "var(--muted)" }}>
+            DETAILS
+          </div>
+          <h1 style={{ margin: "6px 0 0", fontSize: 18 }}>{active?.name ?? "No layer"}</h1>
+          <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: 13 }}>
+            {active?.description}
+          </p>
+        </div>
+        <div style={{ padding: 16, borderBottom: "1px solid var(--border)" }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Active context</div>
+          <dl style={{ margin: 0, display: "grid", gap: 8, fontSize: 13 }}>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>Scope</dt>
+              <dd style={{ margin: 0 }}>{scope.toUpperCase()}</dd>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>Time</dt>
+              <dd style={{ margin: 0 }}>
+                {season} {year}
+              </dd>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>Opacity</dt>
+              <dd style={{ margin: 0 }}>{opacity}%</dd>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>Tag</dt>
+              <dd style={{ margin: 0 }}>{active?.tag}</dd>
+            </div>
+          </dl>
+        </div>
+        <div style={{ padding: 16 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Scientific boundary</div>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.5 }}>
+            Preview and CGIS layers are labelled explicitly. Validated inventory, UHI stacks and
+            connectivity metrics appear only after EO workers publish a product release.
+          </p>
+        </div>
+      </aside>
+    </div>
+  );
+}

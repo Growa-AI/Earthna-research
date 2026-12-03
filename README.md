@@ -1,7 +1,11 @@
 # Growa CityView | Qatar Urban Green Intelligence
 
+> **Product app (this repo):** Next.js CityView on Supabase **growagov** — see [`docs/APP.md`](docs/APP.md) and [`docs/PRODUCTIZATION.md`](docs/PRODUCTIZATION.md).  
+> Run: `cp .env.example .env.local && npm install && npm run dev` (set `DEMO_MODE=true` for local UI without membership).  
+> V18 HTML reference: [`prototype/Growa-CityView-V18.html`](prototype/Growa-CityView-V18.html).
+
 **Version 18 — National GIS inventory, environmental intelligence and persistent 3D building outlines**  
-**Status:** Interactive technical prototype / proof of concept  
+**Status:** Interactive technical prototype / proof of concept *(product shell now in Next.js)*  
 **Geographic scope:** State of Qatar, with detailed exploration of metropolitan Doha  
 **Interface:** English · Desktop, tablet and smartphone
 
