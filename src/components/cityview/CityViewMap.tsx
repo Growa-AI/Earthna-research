@@ -195,6 +195,7 @@ export function CityViewMap({
   const engine = useRef<Engine | null>(null);
   const [status, setStatus] = useState("Connecting to ArcGIS…");
   const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const bootOnce = useRef(false);
 
   // Boot once — never remount on mode/scope (that was resetting the camera).
@@ -307,10 +308,12 @@ export function CityViewMap({
           `Doha 3D · West Bay · satellite ground · ${buildings.length} building layer(s)`,
         );
         setError(null);
+        setReady(true);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Map failed to start");
           setStatus("Map unavailable");
+          setReady(false);
         }
       }
     }
@@ -318,6 +321,7 @@ export function CityViewMap({
     boot();
     return () => {
       cancelled = true;
+      setReady(false);
       const eng = engine.current;
       if (eng) {
         eng.destroyed = true;
@@ -334,10 +338,16 @@ export function CityViewMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Scope → fly camera without remounting.
+  // Scope → fly camera without remounting (skip first paint — boot already set West Bay).
+  const scopeReady = useRef(false);
   useEffect(() => {
+    if (!ready) return;
     const eng = engine.current;
     if (!eng || eng.destroyed || !eng.view) return;
+    if (!scopeReady.current) {
+      scopeReady.current = true;
+      return;
+    }
     const cam = scope === "qatar" ? CAMERAS.qatar : CAMERAS.westbay;
     eng.view
       .goTo(
@@ -354,10 +364,11 @@ export function CityViewMap({
         ? "National overview · Qatar"
         : "Doha 3D · West Bay · satellite ground",
     );
-  }, [scope]);
+  }, [scope, ready]);
 
   // Building edges (3D black outlines).
   useEffect(() => {
+    if (!ready) return;
     const eng = engine.current;
     if (!eng || eng.destroyed) return;
     const width = Math.max(1, Math.min(3, edgeWidth));
@@ -397,10 +408,11 @@ export function CityViewMap({
         console.warn("Building edges", layer.title, e);
       }
     }
-  }, [buildingEdges, edgeWidth, status]);
+  }, [buildingEdges, edgeWidth, ready]);
 
   // Ground edges over satellite (2D black road / park / water linework).
   useEffect(() => {
+    if (!ready) return;
     const eng = engine.current;
     if (!eng || eng.destroyed) return;
     let cancelled = false;
@@ -443,44 +455,26 @@ export function CityViewMap({
         } catch {
           /* optional */
         }
-        setStatus((s) =>
-          s.includes("edges")
-            ? s
-            : `${s.split(" · edges")[0]} · edges on`,
-        );
       } catch (e) {
         console.warn("Ground edges:", e);
       }
     }
 
-    // Retry until engine ready.
-    const timer = setInterval(() => {
-      if (engine.current?.view) {
-        clearInterval(timer);
-        syncEdges();
-      }
-    }, 200);
-    const stop = setTimeout(() => clearInterval(timer), 20000);
-
+    syncEdges();
     return () => {
       cancelled = true;
-      clearInterval(timer);
-      clearTimeout(stop);
     };
-  }, [groundEdges, edgeWidth, status]);
+  }, [groundEdges, edgeWidth, ready]);
 
   // Live mode switching — toggle CGIS / imagery without remounting.
   useEffect(() => {
+    if (!ready) return;
     const eng = engine.current;
     if (!eng || eng.destroyed) return;
     let cancelled = false;
     const rev = ++eng.modeRev;
 
     async function applyMode() {
-      // Wait for engine boot if needed.
-      for (let i = 0; i < 100 && !engine.current?.view; i++) {
-        await new Promise((r) => setTimeout(r, 100));
-      }
       const e = engine.current;
       if (!e || e.destroyed || cancelled || rev !== e.modeRev) return;
       const { map, arc, govLayers, view } = e;
@@ -585,20 +579,7 @@ export function CityViewMap({
     return () => {
       cancelled = true;
     };
-  }, [modeId, opacity]);
-
-  // Keep lighting shadows on when view exists.
-  useEffect(() => {
-    const eng = engine.current;
-    if (!eng?.view) return;
-    try {
-      if (eng.view.environment?.lighting) {
-        eng.view.environment.lighting.directShadowsEnabled = true;
-      }
-    } catch {
-      /* older runtime */
-    }
-  }, [status]);
+  }, [modeId, opacity, ready]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", background: "#1a1f1c" }}>

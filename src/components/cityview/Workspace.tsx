@@ -26,8 +26,12 @@ export function Workspace({
   studyAreas: StudyAreaRow[];
   role: string | null;
 }) {
+  // Match V18: start on official green inventory over Doha 3D, not empty city mode.
   const preferred =
-    layers.find((l) => l.mode_id === "city")?.mode_id ?? layers[0]?.mode_id ?? "city";
+    layers.find((l) => l.mode_id === "gov_green")?.mode_id ??
+    layers.find((l) => l.mode_id === "city")?.mode_id ??
+    layers[0]?.mode_id ??
+    "gov_green";
   const [modeId, setModeId] = useState(preferred);
   const [scope, setScope] = useState<"doha" | "qatar">("doha");
   const [panel, setPanel] = useState<"layers" | "bounds" | "time" | "display" | "data">("layers");
