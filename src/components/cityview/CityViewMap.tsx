@@ -38,9 +38,47 @@ type Engine = {
   edgeLayer: ArcAny | null;
   edgeStyle: ArcAny | null;
   edgeInfo: ArcAny | null;
+  /** Saved basemap layer visibility while intelligence rasters hide satellite. */
+  basemapVis: Map<ArcAny, boolean>;
+  satelliteHidden: boolean;
   modeRev: number;
   destroyed: boolean;
 };
+
+function forEachBasemapLayer(map: ArcAny, fn: (layer: ArcAny) => void) {
+  const bm = map?.basemap;
+  if (!bm) return;
+  for (const coll of [bm.baseLayers, bm.referenceLayers]) {
+    coll?.forEach?.((l: ArcAny) => fn(l));
+  }
+}
+
+/** Hide satellite (and ground edge overlay) so intelligence rasters read clearly. */
+function hideSatelliteBasemap(eng: Engine) {
+  if (eng.satelliteHidden) return;
+  forEachBasemapLayer(eng.map, (layer) => {
+    if (!eng.basemapVis.has(layer)) {
+      eng.basemapVis.set(layer, layer.visible !== false);
+    }
+    layer.visible = false;
+  });
+  if (eng.edgeLayer) eng.edgeLayer.visible = false;
+  eng.satelliteHidden = true;
+}
+
+/** Restore satellite after intelligence is turned off / switched to CGIS/city. */
+function showSatelliteBasemap(eng: Engine, groundEdges: boolean) {
+  forEachBasemapLayer(eng.map, (layer) => {
+    if (layer === eng.edgeLayer) {
+      layer.visible = !!groundEdges;
+      return;
+    }
+    const prev = eng.basemapVis.get(layer);
+    layer.visible = prev === undefined ? true : prev;
+  });
+  if (eng.edgeLayer) eng.edgeLayer.visible = !!groundEdges;
+  eng.satelliteHidden = false;
+}
 
 declare global {
   interface Window {
@@ -387,6 +425,8 @@ export function CityViewMap({
           edgeLayer: null,
           edgeStyle: null,
           edgeInfo: null,
+          basemapVis: new Map(),
+          satelliteHidden: false,
           modeRev: 0,
           destroyed: false,
         };
@@ -513,7 +553,8 @@ export function CityViewMap({
         if (!result.counts.roads) throw new Error("No road styles found");
         await eng!.edgeLayer.loadStyle(result.style);
         if (cancelled || eng!.destroyed) return;
-        eng!.edgeLayer.visible = true;
+        // Do not show road edges while an intelligence raster hid the satellite.
+        eng!.edgeLayer.visible = !eng!.satelliteHidden;
         try {
           await view.whenLayerView(eng!.edgeLayer);
         } catch {
@@ -558,7 +599,8 @@ export function CityViewMap({
       for (const [, layer] of govLayers) layer.visible = false;
 
       if (modeId === "city" || !modeId) {
-        // No thematic layer: still keep black 3D building edges (V18 behaviour).
+        // No thematic layer: restore satellite + edges.
+        showSatelliteBasemap(e, groundEdges);
         applyBuildingEdges(e, buildingEdges, edgeWidth);
         setStatus("Original 3D city · satellite ground · black building edges");
         return;
@@ -566,6 +608,8 @@ export function CityViewMap({
 
       const govKeys = MODE_GOV_KEYS[modeId];
       if (govKeys?.length) {
+        // CGIS polygons drape over satellite — keep imagery visible.
+        showSatelliteBasemap(e, groundEdges);
         setStatus(`Loading CGIS · ${modeId}…`);
         const wanted = new Set(govKeys);
         // Hide every cached CGIS layer first (including keys not in this mode).
@@ -631,10 +675,13 @@ export function CityViewMap({
       if (live) {
         setStatus(`Loading ${live.title}…`);
         try {
+          // Intelligence rasters need the satellite basemap hidden or they wash out.
+          hideSatelliteBasemap(e);
           const layer = new arc.ImageryLayer({
             url: live.url,
             title: live.title,
-            opacity: live.opacity ?? op,
+            // Near-opaque once satellite is off so classes/ramps stay readable.
+            opacity: Math.max(op, live.opacity ?? 0.85, 0.9),
             visible: true,
             rasterFunction: live.rasterFunction,
             mosaicRule: live.mosaicRule,
@@ -643,13 +690,15 @@ export function CityViewMap({
           await layer.load();
           if (cancelled || rev !== e.modeRev) {
             layer.destroy();
+            showSatelliteBasemap(e, groundEdges);
             return;
           }
           map.add(layer);
           e.overlay = layer;
           applyBuildingEdges(e, buildingEdges, edgeWidth);
-          setStatus(live.title);
+          setStatus(`${live.title} · satellite hidden`);
         } catch (err) {
+          showSatelliteBasemap(e, groundEdges);
           if (!cancelled && rev === e.modeRev) {
             setStatus(
               `Imagery unavailable · ${err instanceof Error ? err.message : "error"}`,
@@ -659,6 +708,8 @@ export function CityViewMap({
         return;
       }
 
+      // Non-imagery modes (products pending): keep satellite.
+      showSatelliteBasemap(e, groundEdges);
       applyBuildingEdges(e, buildingEdges, edgeWidth);
       setStatus(`Mode ${modeId} · awaiting published earthna product`);
     }
@@ -667,7 +718,7 @@ export function CityViewMap({
     return () => {
       cancelled = true;
     };
-  }, [modeId, opacity, ready, buildingEdges, edgeWidth, year, season]);
+  }, [modeId, opacity, ready, buildingEdges, edgeWidth, year, season, groundEdges]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", background: "#1a1f1c" }}>
