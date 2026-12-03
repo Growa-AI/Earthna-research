@@ -2,7 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
+import { Legend } from "@/components/cityview/Legend";
 import { Badge } from "@/components/ui/Badge";
+import { legendForMode } from "@/lib/cityview/legends";
 import type { LayerCatalogueRow, StudyAreaRow } from "@/lib/earthna/types";
 
 const CityViewMap = dynamic(
@@ -63,6 +65,8 @@ export function Workspace({
     () => (modeId ? layers.find((l) => l.mode_id === modeId) ?? null : null),
     [layers, modeId],
   );
+
+  const legendItems = useMemo(() => legendForMode(modeId), [modeId]);
 
   function toggleMode(id: string) {
     setModeId((prev) => (prev === id ? null : id));
@@ -359,6 +363,8 @@ export function Workspace({
           groundEdges={groundEdges}
           buildingEdges={buildingEdges}
           edgeWidth={edgeWidth}
+          year={year}
+          season={season}
         />
       </section>
 
@@ -375,9 +381,21 @@ export function Workspace({
               "Satellite ground + 3D city with black building edges. Click a layer to activate; click again to turn it off."}
           </p>
         </div>
+        <div style={{ borderBottom: "1px solid var(--border)" }}>
+          <Legend
+            title={active ? `Legend · ${active.name}` : "Legend"}
+            items={legendItems}
+          />
+        </div>
         <div style={{ padding: 16, borderBottom: "1px solid var(--border)" }}>
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Active context</div>
           <dl style={{ margin: 0, display: "grid", gap: 8, fontSize: 13 }}>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <dt style={{ color: "var(--muted)" }}>Mode id</dt>
+              <dd style={{ margin: 0 }}>
+                <code>{modeId ?? "off"}</code>
+              </dd>
+            </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Scope</dt>
               <dd style={{ margin: 0 }}>{scope.toUpperCase()}</dd>
@@ -402,15 +420,15 @@ export function Workspace({
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Tag</dt>
-              <dd style={{ margin: 0 }}>{active?.tag}</dd>
+              <dd style={{ margin: 0 }}>{active?.tag ?? "—"}</dd>
             </div>
           </dl>
         </div>
         <div style={{ padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Scientific boundary</div>
           <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.5 }}>
-            Preview and CGIS layers are labelled explicitly. Validated inventory, UHI stacks and
-            connectivity metrics appear only after EO workers publish a product release.
+            Each layer applies its own CGIS filter or imagery raster function. Hotspot / UTFVI are
+            thermal previews on LST until validated earthna products are published.
           </p>
         </div>
       </aside>

@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   GOVCAT,
-  LIVE_IMAGERY,
   MODE_GOV_KEYS,
   hexToRgba,
   officialUrl,
 } from "@/lib/cgis/catalog";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
+import { imagerySpecForMode } from "@/lib/esri/imagery";
 
 type Props = {
   modeId: string;
@@ -19,6 +19,8 @@ type Props = {
   groundEdges?: boolean;
   buildingEdges?: boolean;
   edgeWidth?: number;
+  year?: number;
+  season?: string;
 };
 
 // ArcGIS AMD modules are untyped at runtime in this CDN integration.
@@ -239,10 +241,11 @@ function applyBuildingEdges(eng: Engine, enabled: boolean, widthPx: number) {
 function govSymbol(color: string, outline = false) {
   return {
     type: "simple-fill",
-    color: outline ? [0, 0, 0, 0] : hexToRgba(color, 0.52),
+    // Higher fill alpha so successive CGIS modes are visually distinct over satellite.
+    color: outline ? [0, 0, 0, 0] : hexToRgba(color, 0.72),
     outline: {
       color: outline ? hexToRgba(color, 1) : [17, 30, 19, 1],
-      width: outline ? 1.2 : 0.65,
+      width: outline ? 1.4 : 0.9,
     },
   };
 }
@@ -272,6 +275,8 @@ export function CityViewMap({
   groundEdges = true,
   buildingEdges = true,
   edgeWidth = 2.4,
+  year = 2024,
+  season = "summer",
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine | null>(null);
@@ -562,22 +567,29 @@ export function CityViewMap({
       const govKeys = MODE_GOV_KEYS[modeId];
       if (govKeys?.length) {
         setStatus(`Loading CGIS · ${modeId}…`);
+        const wanted = new Set(govKeys);
+        // Hide every cached CGIS layer first (including keys not in this mode).
+        for (const [key, layer] of govLayers) {
+          layer.visible = wanted.has(key) ? layer.visible : false;
+        }
         await Promise.allSettled(
           govKeys.map(async (key) => {
             let layer = govLayers.get(key);
             const cat = GOVCAT[key];
+            const where = cat.where || "1=1";
             if (!layer) {
               layer = new arc.FeatureLayer({
                 url: officialUrl(key),
                 title: `CGIS | ${cat.title}`,
                 visible: false,
-                definitionExpression: cat.where || "1=1",
+                definitionExpression: where,
                 minScale: cat.minScale || 0,
                 maxScale: 0,
                 labelsVisible: false,
                 elevationInfo: { mode: "on-the-ground" },
                 popupEnabled: true,
                 opacity: op,
+                listMode: "hide",
               });
               if (!cat.nativeRenderer) layer.renderer = govRenderer(key);
               await layer.load();
@@ -587,34 +599,46 @@ export function CityViewMap({
               }
               map.add(layer);
               govLayers.set(key, layer);
-              try {
-                await view.whenLayerView(layer);
-              } catch {
-                /* stream with zoom */
-              }
             } else {
               layer.opacity = op;
+              layer.definitionExpression = where;
               if (!cat.nativeRenderer) layer.renderer = govRenderer(key);
+              else if (layer.renderer && cat.nativeRenderer) {
+                /* keep service renderer */
+              }
+              try {
+                layer.refresh?.();
+              } catch {
+                /* optional */
+              }
             }
             layer.visible = true;
+            try {
+              await view.whenLayerView(layer);
+            } catch {
+              /* streams with zoom */
+            }
           }),
         );
         if (!cancelled && rev === e.modeRev) {
           applyBuildingEdges(e, buildingEdges, edgeWidth);
-          setStatus(`CGIS live · ${govKeys.join(", ")} · draped on satellite`);
+          setStatus(`CGIS · ${modeId} · ${govKeys.join(" + ")}`);
         }
         return;
       }
 
-      const live = LIVE_IMAGERY[modeId];
+      const live = imagerySpecForMode(modeId, year, season);
       if (live) {
-        setStatus(`Loading imagery · ${live.title}…`);
+        setStatus(`Loading ${live.title}…`);
         try {
           const layer = new arc.ImageryLayer({
             url: live.url,
             title: live.title,
             opacity: live.opacity ?? op,
             visible: true,
+            rasterFunction: live.rasterFunction,
+            mosaicRule: live.mosaicRule,
+            listMode: "hide",
           });
           await layer.load();
           if (cancelled || rev !== e.modeRev) {
@@ -624,7 +648,7 @@ export function CityViewMap({
           map.add(layer);
           e.overlay = layer;
           applyBuildingEdges(e, buildingEdges, edgeWidth);
-          setStatus(`LIVE imagery · ${live.title}`);
+          setStatus(live.title);
         } catch (err) {
           if (!cancelled && rev === e.modeRev) {
             setStatus(
@@ -643,7 +667,7 @@ export function CityViewMap({
     return () => {
       cancelled = true;
     };
-  }, [modeId, opacity, ready, buildingEdges, edgeWidth]);
+  }, [modeId, opacity, ready, buildingEdges, edgeWidth, year, season]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", background: "#1a1f1c" }}>
