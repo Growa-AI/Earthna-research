@@ -6,10 +6,7 @@ export const ESRI = {
     process.env.ARCGIS_WEBSCENE_ID || "789e93843c704ba3a1fa7a84d59bc5c7",
   /** Esri World Topographic vector style — used for black road / park / water edges. */
   topoItemId: "7dc6cea0b1764a1f9af2e679f642f0f5",
-  /**
-   * Legacy Esri satellite id — CityView ground now uses Microsoft Planetary Computer
-   * (`src/lib/planetary/computer.ts`). Kept for settings/docs fallbacks only.
-   */
+  /** 2D satellite ground under the 3D city (World Imagery). */
   satelliteBasemap: "satellite" as const,
 } as const;
 

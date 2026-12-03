@@ -201,7 +201,7 @@ Signed URLs minted by Route Handler / Edge Function after RLS checks.
 | Growa Gov Route Handlers | Esri token mint, optional CGIS proxy, export orchestration |
 | Edge Functions (growagov) | Invites hooks, signed URLs if useful |
 | EO workers | Long jobs → write `earthna.*` + Storage via service_role |
-| Live Planetary Computer / CGIS | PC mosaics for satellite + intelligence; CGIS for official Qatar layers |
+| Live Esri satellite / Planetary Computer / CGIS | Esri satellite ground; PC mosaics for intelligence; CGIS for official Qatar layers |
 
 ### 3.6 EO plane
 
@@ -214,7 +214,7 @@ Browser previews stay exploratory. Validated 1 m inventory, 10y UHI, connectivit
 1. Growa admin (or `cityview_org_admin`) invites `user@earthna…` into org `earthna` with role `cityview_analyst`.  
 2. User signs in with email + password → Growa Gov Auth session.  
 3. Middleware: `getClaims()` → membership of `earthna` + active `access_windows` → allow `/cityview`.  
-4. Map loads with Esri 3D city + Microsoft Planetary Computer mosaics (Sentinel-2 / IO LULC / Landsat); inventory via `earthna` RPC.  
+4. Map loads with Esri 3D city + satellite ground; intelligence via Planetary Computer mosaics; inventory via `earthna` RPC.  
 5. Export → `earthna.export_jobs` → worker → Storage package → signed download + `audit_logs`.  
 6. Window expiry → middleware/RLS deny; admin extends `access_windows` without redeploy.
 

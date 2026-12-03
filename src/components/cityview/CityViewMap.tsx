@@ -11,7 +11,6 @@ import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
 import {
   planetaryIntelligenceLayer,
-  planetarySatelliteBasemap,
   toArcGisTileTemplate,
 } from "@/lib/planetary/computer";
 
@@ -131,7 +130,6 @@ function requireModules(names: string[]) {
         const keys = [
           "WebScene",
           "SceneView",
-          "Basemap",
           "config",
           "Camera",
           "FeatureLayer",
@@ -342,7 +340,6 @@ export function CityViewMap({
         const arc = await requireModules([
           "esri/WebScene",
           "esri/views/SceneView",
-          "esri/Basemap",
           "esri/config",
           "esri/Camera",
           "esri/layers/FeatureLayer",
@@ -359,19 +356,8 @@ export function CityViewMap({
         await map.load();
         if (cancelled) return;
 
-        // Ground under 3D city: Microsoft Planetary Computer Sentinel-2 mosaic.
-        setStatus("Loading Planetary Computer Sentinel-2…");
-        const pcBase = await planetarySatelliteBasemap(year, season);
-        if (cancelled) return;
-        const pcLayer = new arc.WebTileLayer({
-          urlTemplate: toArcGisTileTemplate(pcBase.tileTemplate),
-          title: pcBase.title,
-          copyright: pcBase.copyright,
-        });
-        map.basemap = new arc.Basemap({
-          baseLayers: [pcLayer],
-          title: "Microsoft Planetary Computer",
-        });
+        // 2D ground under the 3D city: Esri World Imagery (satellite).
+        map.basemap = ESRI.satelliteBasemap;
 
         const cam = CAMERAS.westbay;
         const view = new arc.SceneView({
@@ -610,7 +596,7 @@ export function CityViewMap({
         // No thematic layer: restore satellite + edges.
         showSatelliteBasemap(e, groundEdges);
         applyBuildingEdges(e, buildingEdges, edgeWidth);
-        setStatus("Original 3D city · Planetary Computer ground · black building edges");
+        setStatus("Original 3D city · satellite ground · black building edges");
         return;
       }
 

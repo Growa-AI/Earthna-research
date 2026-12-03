@@ -292,8 +292,8 @@ export function Workspace({
                 Black roads, parks &amp; water edges
               </label>
               <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>
-                Ground plane is Microsoft Planetary Computer Sentinel-2. Intelligence layers also
-                come from Planetary Computer mosaics. Edge lines are black strokes only.
+                Ground plane is Esri satellite imagery. Intelligence layers use Microsoft
+                Planetary Computer mosaics. Edge lines are black strokes only.
               </p>
             </div>
           )}
@@ -406,7 +406,7 @@ export function Workspace({
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Basemap</dt>
-              <dd style={{ margin: 0 }}>Planetary Computer</dd>
+              <dd style={{ margin: 0 }}>Satellite</dd>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <dt style={{ color: "var(--muted)" }}>Time</dt>
