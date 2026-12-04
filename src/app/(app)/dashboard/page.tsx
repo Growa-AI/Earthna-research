@@ -3,14 +3,16 @@ import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { getEarthnaAccess, loadWorkspaceData } from "@/lib/auth/access";
+import {
+  formatAreaKm2,
+  formatCount,
+  formatHa,
+  loadDashboardData,
+} from "@/lib/dashboard/loadDashboardData";
 import { format, formatDistanceToNowStrict, isAfter, isBefore } from "date-fns";
 
-function statusTone(status: string): "ok" | "warn" | "neutral" | "info" {
-  if (status === "validated" || status === "available" || status === "active") return "ok";
-  if (status === "preview") return "warn";
-  if (status === "unavailable") return "neutral";
-  return "info";
-}
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 function accessSummary(window: {
   starts_at: string;
@@ -21,7 +23,7 @@ function accessSummary(window: {
     return {
       tone: "warn" as const,
       label: "No access window",
-      detail: "Ask a CityView admin to open a delivery window for your organisation.",
+      detail: "Ask a CityView admin to open a delivery window.",
     };
   }
   const start = new Date(window.starts_at);
@@ -49,20 +51,20 @@ function accessSummary(window: {
 }
 
 export default async function DashboardPage() {
-  const ctx = await getEarthnaAccess();
-  const data = await loadWorkspaceData();
-  const access = accessSummary(data.accessWindow);
-  const liveLayers = data.layers.filter((l) =>
-    ["available", "validated", "preview"].includes(l.status),
-  );
-  const groups = [...new Set(liveLayers.map((l) => l.group_name))];
+  const [ctx, workspace, metrics] = await Promise.all([
+    getEarthnaAccess(),
+    loadWorkspaceData(),
+    loadDashboardData(),
+  ]);
+  const access = accessSummary(workspace.accessWindow);
+  const h = metrics.highlights;
   const role = ctx.access.role?.replace(/^cityview_/, "") ?? "viewer";
 
   return (
     <div
       style={{
         padding: "24px 24px 40px",
-        maxWidth: 1100,
+        maxWidth: 1180,
         margin: "0 auto",
         display: "grid",
         gap: 18,
@@ -78,294 +80,314 @@ export default async function DashboardPage() {
         }}
       >
         <div>
-          <div
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              color: "var(--muted)",
-            }}
-          >
-            Earthna · CityView
-          </div>
+          <div style={eyebrow}>Earthna · live national snapshot</div>
           <h1 style={{ margin: "6px 0 0", fontSize: 28, letterSpacing: "-0.02em" }}>
-            Workspace overview
+            Green inventory dashboard
           </h1>
-          <p style={{ margin: "8px 0 0", color: "var(--muted)", maxWidth: 560, lineHeight: 1.45 }}>
-            Open the 3D map for Doha and Qatar, review which layers are live, and jump to inventory
-            or data tools. This page tracks what you can use today — not internal delivery notes.
+          <p style={{ margin: "8px 0 0", color: "var(--muted)", maxWidth: 620, lineHeight: 1.45 }}>
+            Live feature counts and areas from official Qatar GIS (CGIS), plus Earthna research
+            polygons when published into growagov. Cached about every hour.
           </p>
         </div>
-        <Link
-          href="/cityview"
-          className="g-btn g-btn--primary"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            height: 42,
-            padding: "0 18px",
-            borderRadius: 999,
-            fontWeight: 650,
-            fontSize: 14,
-          }}
-        >
-          Open CityView map
-        </Link>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Badge tone={access.tone}>{access.label}</Badge>
+          <Link href="/cityview" className="g-btn g-btn--primary" style={primaryBtn}>
+            Open CityView map
+          </Link>
+        </div>
       </header>
 
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
           gap: 12,
         }}
       >
-        <div style={statCard}>
-          <div style={statLabel}>Your access</div>
-          <div style={{ marginTop: 8 }}>
-            <Badge tone={access.tone}>{access.label}</Badge>
-          </div>
-          <p style={statHint}>{access.detail}</p>
-        </div>
-        <div style={statCard}>
-          <div style={statLabel}>Signed in as</div>
-          <div style={statValue}>{ctx.email ?? "—"}</div>
-          <p style={statHint}>Role · {role}</p>
-        </div>
-        <div style={statCard}>
-          <div style={statLabel}>Map layers ready</div>
-          <div style={statValue}>{liveLayers.length}</div>
-          <p style={statHint}>
-            {liveLayers.filter((l) => l.status === "preview").length} preview ·{" "}
-            {liveLayers.filter((l) => l.status === "validated" || l.status === "available").length}{" "}
-            available
-          </p>
-        </div>
-        <div style={statCard}>
-          <div style={statLabel}>Study areas</div>
-          <div style={statValue}>{data.studyAreas.length}</div>
-          <p style={statHint}>
-            {data.studyAreas.filter((a) => a.is_official).length} official ·{" "}
-            {data.studyAreas.filter((a) => !a.is_official).length} preliminary
-          </p>
-        </div>
+        <Kpi
+          label="Mapped parks"
+          value={formatCount(h.parksCount)}
+          hint={formatHa(h.parksAreaM2)}
+        />
+        <Kpi
+          label="Vegetation polygons"
+          value={formatCount(h.vegetationCount)}
+          hint={formatAreaKm2(h.vegetationAreaM2)}
+        />
+        <Kpi
+          label="Mangrove polygons"
+          value={formatCount(h.mangroveCount)}
+          hint={formatAreaKm2(h.mangroveAreaM2, 2)}
+        />
+        <Kpi
+          label="Open space (land use)"
+          value={formatCount(h.recreationCount)}
+          hint={formatAreaKm2(h.recreationAreaM2)}
+        />
+        <Kpi
+          label="Municipalities"
+          value={formatCount(h.municipalityCount)}
+          hint="Qatar admin units"
+        />
+        <Kpi
+          label="Earthna polygons"
+          value={formatCount(metrics.inventory.polygonCount)}
+          hint={
+            metrics.inventory.source === "earthna"
+              ? formatAreaKm2(metrics.inventory.totalAreaM2)
+              : "Awaiting EO publish"
+          }
+        />
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1.4fr) minmax(260px, 0.9fr)",
-          gap: 16,
-        }}
-        className="cv-dash-grid"
-      >
-        <Card title="Live in CityView">
-          <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--muted)", lineHeight: 1.45 }}>
-            Layers you can toggle in the map. Preview means exploratory EO; validated / available
-            are ready for Earthna review.
-          </p>
-          <div style={{ display: "grid", gap: 14 }}>
-            {groups.map((g) => (
-              <div key={g}>
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: "0.08em",
-                    textTransform: "uppercase",
-                    color: "var(--muted)",
-                    marginBottom: 8,
-                  }}
-                >
-                  {g}
-                </div>
-                <div style={{ display: "grid", gap: 6 }}>
-                  {liveLayers
-                    .filter((l) => l.group_name === g)
-                    .map((l) => (
-                      <Link
-                        key={l.id}
-                        href="/cityview"
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "10px 1fr auto",
-                          gap: 10,
-                          alignItems: "center",
-                          padding: "10px 12px",
-                          border: "1px solid var(--border-subtle)",
-                          borderRadius: 10,
-                          background: "#fff",
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: 10,
-                            height: 10,
-                            borderRadius: 2,
-                            background: l.color,
-                          }}
-                        />
-                        <span style={{ minWidth: 0 }}>
-                          <strong style={{ fontSize: 13, display: "block" }}>{l.name}</strong>
-                          <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                            {l.tag} · {l.description}
-                          </span>
-                        </span>
-                        <Badge tone={statusTone(l.status)}>{l.status}</Badge>
-                      </Link>
-                    ))}
-                </div>
-              </div>
-            ))}
-            {liveLayers.length === 0 && (
-              <p style={{ margin: 0, color: "var(--muted)" }}>
-                No catalogue layers yet. Check Admin membership or demo fixtures.
-              </p>
-            )}
+      <div className="cv-dash-grid" style={{ display: "grid", gridTemplateColumns: "1.35fr 0.9fr", gap: 16 }}>
+        <Card
+          title="Official CGIS inventory"
+          action={
+            <span style={{ fontSize: 11, color: "var(--muted)" }}>
+              Source · services.gisqatar.org.qa
+            </span>
+          }
+        >
+          <div style={{ overflowX: "auto" }}>
+            <table style={table}>
+              <thead>
+                <tr>
+                  <th style={th}>Layer</th>
+                  <th style={{ ...th, textAlign: "right" }}>Features</th>
+                  <th style={{ ...th, textAlign: "right" }}>Area</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.cgis.map((row) => (
+                  <tr key={row.key} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                    <td style={td}>
+                      <strong style={{ fontSize: 13 }}>{row.title}</strong>
+                      {row.error ? (
+                        <div style={{ fontSize: 11, color: "var(--warning)" }}>{row.error}</div>
+                      ) : null}
+                    </td>
+                    <td style={{ ...td, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                      {formatCount(row.count)}
+                    </td>
+                    <td style={{ ...td, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                      {row.areaM2 != null && row.areaM2 >= 1_000_000
+                        ? formatAreaKm2(row.areaM2)
+                        : formatHa(row.areaM2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </Card>
 
-        <div style={{ display: "grid", gap: 16, alignContent: "start" }}>
-          <Card title="Shortcuts">
-            <div style={{ display: "grid", gap: 8 }}>
-              {[
-                {
-                  href: "/cityview",
-                  title: "CityView map",
-                  blurb: "3D Doha / Qatar · CGIS + satellite layers",
-                },
-                {
-                  href: "/inventory",
-                  title: "National inventory",
-                  blurb: "Search green-space polygons in growagov",
-                },
-                {
-                  href: "/data",
-                  title: "Data import & export",
-                  blurb: "Validated GeoJSON and CGIS source links",
-                },
-                {
-                  href: "/reports",
-                  title: "Reports & methodology",
-                  blurb: "Product releases and Phase 1 docs",
-                },
-              ].map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  style={{
-                    display: "block",
-                    padding: "12px 12px",
-                    borderRadius: 10,
-                    border: "1px solid var(--border-subtle)",
-                    background: "var(--growa-stone-50)",
-                  }}
-                >
-                  <strong style={{ fontSize: 13 }}>{item.title}</strong>
-                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
-                    {item.blurb}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </Card>
-
-          <Card title="Delivery window">
-            {data.accessWindow ? (
-              <div style={{ display: "grid", gap: 8, fontSize: 14 }}>
-                <Badge tone={access.tone}>{data.accessWindow.status}</Badge>
+        <Card title="Municipalities">
+          <div style={{ display: "grid", gap: 8 }}>
+            {metrics.municipalities.map((m) => (
+              <div key={m.code || m.name} style={muniRow}>
                 <div>
-                  {format(new Date(data.accessWindow.starts_at), "dd MMM yyyy")} →{" "}
-                  {format(new Date(data.accessWindow.ends_at), "dd MMM yyyy")}
+                  <strong style={{ fontSize: 13 }}>{m.name}</strong>
+                  {m.nameAr ? (
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{m.nameAr}</div>
+                  ) : null}
                 </div>
-                {data.accessWindow.notes ? (
-                  <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>
-                    {data.accessWindow.notes}
-                  </p>
-                ) : null}
+                <div style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <div style={{ fontSize: 13, fontWeight: 650 }}>{formatAreaKm2(m.areaM2)}</div>
+                </div>
               </div>
-            ) : (
+            ))}
+            {metrics.municipalities.length === 0 ? (
               <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>
-                No active window. Contact a CityView org admin.
+                Could not load municipality areas from CGIS.
               </p>
-            )}
-          </Card>
-        </div>
+            ) : null}
+          </div>
+        </Card>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: 16,
-        }}
-        className="cv-dash-grid"
-      >
+      <div className="cv-dash-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <Card title="Earthna research inventory">
+          {metrics.inventory.polygonCount === 0 ? (
+            <div style={{ display: "grid", gap: 10 }}>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.45 }}>
+                No validated green-space polygons in <code>earthna.green_spaces</code> yet. Official
+                CGIS counts above are live. When EO workers publish typology products, totals and
+                typology mix appear here.
+              </p>
+              <Link href="/data" style={textLink}>
+                Import validated GeoJSON →
+              </Link>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                <div>
+                  <div style={statLabel}>Polygons</div>
+                  <div style={{ fontSize: 22, fontWeight: 700 }}>
+                    {formatCount(metrics.inventory.polygonCount)}
+                  </div>
+                </div>
+                <div>
+                  <div style={statLabel}>Total area</div>
+                  <div style={{ fontSize: 22, fontWeight: 700 }}>
+                    {formatAreaKm2(metrics.inventory.totalAreaM2)}
+                  </div>
+                </div>
+              </div>
+              <table style={table}>
+                <thead>
+                  <tr>
+                    <th style={th}>Typology</th>
+                    <th style={{ ...th, textAlign: "right" }}>Count</th>
+                    <th style={{ ...th, textAlign: "right" }}>Area</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {metrics.inventory.byTypology.map((t) => (
+                    <tr key={t.typology} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                      <td style={td}>{t.typology.replaceAll("_", " ")}</td>
+                      <td style={{ ...td, textAlign: "right" }}>{formatCount(t.count)}</td>
+                      <td style={{ ...td, textAlign: "right" }}>{formatHa(t.areaM2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        <Card title="District science (when published)">
+          {metrics.districts.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.45 }}>
+              No rows in <code>earthna.district_stats</code> yet (green fraction, NDVI, LST,
+              cooling). This table fills after thermal / framing products are published.
+            </p>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={table}>
+                <thead>
+                  <tr>
+                    <th style={th}>District</th>
+                    <th style={{ ...th, textAlign: "right" }}>Green %</th>
+                    <th style={{ ...th, textAlign: "right" }}>NDVI</th>
+                    <th style={{ ...th, textAlign: "right" }}>LST °C</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {metrics.districts.map((d) => (
+                    <tr
+                      key={`${d.district_code}-${d.year}-${d.season}`}
+                      style={{ borderTop: "1px solid var(--border-subtle)" }}
+                    >
+                      <td style={td}>
+                        <strong>{d.district_name}</strong>
+                        <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                          {[d.season, d.year].filter(Boolean).join(" · ")}
+                        </div>
+                      </td>
+                      <td style={{ ...td, textAlign: "right" }}>
+                        {d.green_fraction == null ? "—" : `${(d.green_fraction * 100).toFixed(1)}%`}
+                      </td>
+                      <td style={{ ...td, textAlign: "right" }}>
+                        {d.mean_ndvi == null ? "—" : d.mean_ndvi.toFixed(2)}
+                      </td>
+                      <td style={{ ...td, textAlign: "right" }}>
+                        {d.mean_lst_c == null ? "—" : d.mean_lst_c.toFixed(1)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div className="cv-dash-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
+        <Card title="Your session">
+          <dl style={dl}>
+            {[
+              ["Email", ctx.email ?? "—"],
+              ["Role", role],
+              ["Access", access.detail],
+              ["Catalogue modes", String(workspace.layers.length)],
+            ].map(([k, v]) => (
+              <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                <dt style={{ color: "var(--muted)", margin: 0 }}>{k}</dt>
+                <dd style={{ margin: 0, textAlign: "right" }}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+
         <Card title="Study areas">
           <div style={{ display: "grid", gap: 8 }}>
-            {data.studyAreas.map((a) => (
-              <div
-                key={a.id}
-                style={{
-                  padding: "12px 12px",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 10,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+            {workspace.studyAreas.map((a) => (
+              <div key={a.id} style={muniRow}>
+                <div>
                   <strong style={{ fontSize: 13 }}>{a.name}</strong>
-                  <Badge tone={a.is_official ? "ok" : "warn"}>
-                    {a.is_official ? "official" : "preliminary"}
-                  </Badge>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{a.kind}</div>
                 </div>
-                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
-                  {a.kind}
-                  {a.notes ? ` · ${a.notes}` : ""}
-                </div>
+                <Badge tone={a.is_official ? "ok" : "warn"}>
+                  {a.is_official ? "official" : "preliminary"}
+                </Badge>
               </div>
             ))}
-            {data.studyAreas.length === 0 && (
-              <p style={{ margin: 0, color: "var(--muted)" }}>No study areas configured.</p>
-            )}
           </div>
         </Card>
 
-        <Card title="Published releases">
+        <Card title="Shortcuts">
           <div style={{ display: "grid", gap: 8 }}>
-            {data.releases.length === 0 && (
-              <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>
-                No Earthna product releases yet. When EO workers publish, they appear here and in
-                Reports.
-              </p>
-            )}
-            {data.releases.map((r) => (
-              <div
-                key={r.id}
-                style={{
-                  padding: "12px 12px",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 10,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>{r.title}</strong>
-                  <Badge tone={statusTone(r.status)}>{r.status}</Badge>
-                </div>
-                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
-                  {r.code} · v{r.version}
-                  {r.published_at
-                    ? ` · ${format(new Date(r.published_at), "dd MMM yyyy")}`
-                    : " · not published"}
-                </div>
-              </div>
+            {[
+              ["/cityview", "CityView map", "Inspect CGIS + satellite layers"],
+              ["/inventory", "Inventory search", "Query published Earthna polygons"],
+              ["/data", "Data tools", "Import / export / CGIS links"],
+            ].map(([href, title, blurb]) => (
+              <Link key={href} href={href} style={shortcut}>
+                <strong style={{ fontSize: 13 }}>{title}</strong>
+                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>{blurb}</div>
+              </Link>
             ))}
           </div>
         </Card>
       </div>
+
+      <p style={{ margin: 0, fontSize: 11, color: "var(--muted)" }}>
+        Snapshot fetched {format(new Date(metrics.fetchedAt), "dd MMM yyyy HH:mm")} UTC · CGIS
+        responses revalidate hourly
+      </p>
     </div>
   );
 }
+
+function Kpi({ label, value, hint }: { label: string; value: string; hint: string }) {
+  return (
+    <div style={statCard}>
+      <div style={statLabel}>{label}</div>
+      <div style={statValue}>{value}</div>
+      <p style={statHint}>{hint}</p>
+    </div>
+  );
+}
+
+const eyebrow: CSSProperties = {
+  fontSize: 10,
+  fontWeight: 700,
+  letterSpacing: "0.14em",
+  textTransform: "uppercase",
+  color: "var(--muted)",
+};
+
+const primaryBtn: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  height: 42,
+  padding: "0 18px",
+  borderRadius: 999,
+  fontWeight: 650,
+  fontSize: 14,
+};
 
 const statCard: CSSProperties = {
   background: "#fff",
@@ -383,11 +405,11 @@ const statLabel: CSSProperties = {
 };
 
 const statValue: CSSProperties = {
-  fontSize: 22,
+  fontSize: 26,
   fontWeight: 700,
   marginTop: 8,
   letterSpacing: "-0.02em",
-  wordBreak: "break-word",
+  fontVariantNumeric: "tabular-nums",
 };
 
 const statHint: CSSProperties = {
@@ -395,4 +417,56 @@ const statHint: CSSProperties = {
   fontSize: 12,
   color: "var(--muted)",
   lineHeight: 1.4,
+};
+
+const table: CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  fontSize: 13,
+};
+
+const th: CSSProperties = {
+  textAlign: "left",
+  padding: "6px 0 10px",
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  color: "var(--muted)",
+};
+
+const td: CSSProperties = {
+  padding: "10px 0",
+  verticalAlign: "top",
+};
+
+const muniRow: CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  gap: 12,
+  alignItems: "center",
+  padding: "10px 12px",
+  border: "1px solid var(--border-subtle)",
+  borderRadius: 10,
+};
+
+const dl: CSSProperties = {
+  margin: 0,
+  display: "grid",
+  gap: 10,
+  fontSize: 13,
+};
+
+const textLink: CSSProperties = {
+  fontSize: 13,
+  fontWeight: 650,
+  color: "var(--growa-ink)",
+};
+
+const shortcut: CSSProperties = {
+  display: "block",
+  padding: "12px",
+  borderRadius: 10,
+  border: "1px solid var(--border-subtle)",
+  background: "var(--growa-stone-50)",
 };
