@@ -25,6 +25,7 @@ type Props = {
   buildingEdges: boolean;
   onBuildingEdges: (v: boolean) => void;
   role: string | null;
+  onCollapse?: () => void;
 };
 
 function Section({
@@ -86,6 +87,7 @@ export function SideMenu({
   buildingEdges,
   onBuildingEdges,
   role,
+  onCollapse,
 }: Props) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState({
@@ -131,8 +133,23 @@ export function SideMenu({
   return (
     <aside className="cv-side" aria-label="Map controls">
       <header className="cv-side__header">
-        <div className="cv-side__eyebrow">Workspace</div>
-        <h2 className="cv-side__title">Map controls</h2>
+        <div className="cv-side__header-top">
+          <div>
+            <div className="cv-side__eyebrow">Workspace</div>
+            <h2 className="cv-side__title">Map controls</h2>
+          </div>
+          {onCollapse ? (
+            <button
+              type="button"
+              className="cv-panel-toggle"
+              onClick={onCollapse}
+              title="Hide controls"
+              aria-label="Hide controls panel"
+            >
+              ‹
+            </button>
+          ) : null}
+        </div>
         <p className="cv-side__active">
           {active ? (
             <>

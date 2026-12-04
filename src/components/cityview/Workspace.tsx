@@ -51,6 +51,8 @@ export function Workspace({
   const [buildingEdges, setBuildingEdges] = useState(true);
   const [edgeWidth, setEdgeWidth] = useState(2.4);
   const [esriToken, setEsriToken] = useState<string | null>(null);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,55 +80,84 @@ export function Workspace({
     setModeId((prev) => (prev === id ? null : id));
   }
 
+  const cols = [
+    leftOpen ? "minmax(260px, 300px)" : "0",
+    "minmax(0, 1fr)",
+    rightOpen ? "minmax(260px, 300px)" : "0",
+  ].join(" ");
+
   return (
     <div
-      className="cityview-workspace"
+      className={`cityview-workspace${leftOpen ? "" : " is-left-collapsed"}${
+        rightOpen ? "" : " is-right-collapsed"
+      }${!leftOpen && !rightOpen ? " is-map-fullscreen" : ""}`}
       style={{
         display: "grid",
-        gridTemplateColumns: "300px minmax(0, 1fr) 300px",
+        gridTemplateColumns: cols,
         height: "calc(100vh - 64px)",
         gap: 0,
       }}
     >
-      <SideMenu
-        layers={layers}
-        studyAreas={studyAreas}
-        modeId={modeId}
-        onToggleMode={toggleMode}
-        scope={scope}
-        onScope={setScope}
-        year={year}
-        onYear={setYear}
-        season={season}
-        onSeason={setSeason}
-        opacity={opacity}
-        onOpacity={setOpacity}
-        edgeWidth={edgeWidth}
-        onEdgeWidth={setEdgeWidth}
-        groundEdges={groundEdges}
-        onGroundEdges={setGroundEdges}
-        buildingEdges={buildingEdges}
-        onBuildingEdges={setBuildingEdges}
-        role={role}
-      />
+      <div
+        className={`cv-panel cv-panel--left${leftOpen ? " is-open" : " is-closed"}`}
+        aria-hidden={!leftOpen}
+      >
+        {leftOpen ? (
+          <SideMenu
+            layers={layers}
+            studyAreas={studyAreas}
+            modeId={modeId}
+            onToggleMode={toggleMode}
+            scope={scope}
+            onScope={setScope}
+            year={year}
+            onYear={setYear}
+            season={season}
+            onSeason={setSeason}
+            opacity={opacity}
+            onOpacity={setOpacity}
+            edgeWidth={edgeWidth}
+            onEdgeWidth={setEdgeWidth}
+            groundEdges={groundEdges}
+            onGroundEdges={setGroundEdges}
+            buildingEdges={buildingEdges}
+            onBuildingEdges={setBuildingEdges}
+            role={role}
+            onCollapse={() => setLeftOpen(false)}
+          />
+        ) : null}
+      </div>
 
-      <section style={{ position: "relative", minWidth: 0 }}>
-        <div
-          style={{
-            position: "absolute",
-            top: 12,
-            left: 12,
-            zIndex: 3,
-            display: "flex",
-            gap: 8,
-            flexWrap: "wrap",
-            pointerEvents: "none",
-          }}
-        >
+      <section className="cv-map-stage">
+        {!leftOpen ? (
+          <button
+            type="button"
+            className="cv-panel-rail cv-panel-rail--left"
+            onClick={() => setLeftOpen(true)}
+            title="Show controls"
+            aria-label="Show controls panel"
+          >
+            Controls
+          </button>
+        ) : null}
+        {!rightOpen ? (
+          <button
+            type="button"
+            className="cv-panel-rail cv-panel-rail--right"
+            onClick={() => setRightOpen(true)}
+            title="Show details"
+            aria-label="Show details panel"
+          >
+            Details
+          </button>
+        ) : null}
+
+        <div className="cv-map-chip">
           <Badge tone={!active ? "neutral" : active.status === "validated" ? "ok" : "warn"}>
             {scope.toUpperCase()} · {active?.status ?? "off"}
           </Badge>
         </div>
+
         <CityViewMap
           modeId={modeId ?? "city"}
           scope={scope}
@@ -140,76 +171,80 @@ export function Workspace({
         />
       </section>
 
-      <aside
-        style={{
-          borderLeft: "1px solid var(--border-subtle)",
-          background: "#fff",
-          overflow: "auto",
-        }}
+      <div
+        className={`cv-panel cv-panel--right${rightOpen ? " is-open" : " is-closed"}`}
+        aria-hidden={!rightOpen}
       >
-        <div style={{ padding: 16, borderBottom: "1px solid var(--border-subtle)" }}>
-          <div
-            style={{
-              fontSize: 10,
-              fontWeight: 800,
-              letterSpacing: "0.12em",
-              color: "var(--muted)",
-            }}
-          >
-            DETAILS
-          </div>
-          <h1 style={{ margin: "6px 0 0", fontSize: 18 }}>
-            {active?.name ?? "No thematic layer"}
-          </h1>
-          <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: 13 }}>
-            {active?.description ??
-              "Satellite ground + 3D city with black building edges. Road/park outlines stay on top when layers are on. Toggle a layer in the side menu; toggle again to turn it off."}
-          </p>
-        </div>
-        <div style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-          <Legend
-            title={active ? `Legend · ${active.name}` : "Legend"}
-            items={legendItems}
-          />
-        </div>
-        <div style={{ padding: 16, borderBottom: "1px solid var(--border-subtle)" }}>
-          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Active context</div>
-          <dl style={{ margin: 0, display: "grid", gap: 8, fontSize: 13 }}>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <dt style={{ color: "var(--muted)" }}>Mode</dt>
-              <dd style={{ margin: 0 }}>
-                <code>{modeId ?? "off"}</code>
-              </dd>
+        {rightOpen ? (
+          <aside className="cv-details" aria-label="Layer details">
+            <div className="cv-details__header">
+              <div>
+                <div className="cv-side__eyebrow">Details</div>
+                <h1 className="cv-details__title">
+                  {active?.name ?? "No thematic layer"}
+                </h1>
+              </div>
+              <button
+                type="button"
+                className="cv-panel-toggle"
+                onClick={() => setRightOpen(false)}
+                title="Hide details"
+                aria-label="Hide details panel"
+              >
+                ›
+              </button>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <dt style={{ color: "var(--muted)" }}>Area</dt>
-              <dd style={{ margin: 0 }}>{scope === "doha" ? "Doha 3D" : "Qatar"}</dd>
+            <p className="cv-details__desc">
+              {active?.description ??
+                "Satellite ground + 3D city with black building edges. Road/park outlines stay on top when layers are on. Toggle a layer in the side menu; toggle again to turn it off."}
+            </p>
+            <div className="cv-details__block">
+              <Legend
+                title={active ? `Legend · ${active.name}` : "Legend"}
+                items={legendItems}
+              />
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <dt style={{ color: "var(--muted)" }}>Time</dt>
-              <dd style={{ margin: 0 }}>
-                {season} {year}
-              </dd>
+            <div className="cv-details__block">
+              <div className="cv-details__label">Active context</div>
+              <dl className="cv-details__dl">
+                <div>
+                  <dt>Mode</dt>
+                  <dd>
+                    <code>{modeId ?? "off"}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Area</dt>
+                  <dd>{scope === "doha" ? "Doha 3D" : "Qatar"}</dd>
+                </div>
+                <div>
+                  <dt>Time</dt>
+                  <dd>
+                    {season} {year}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Opacity</dt>
+                  <dd>{opacity}%</dd>
+                </div>
+                <div>
+                  <dt>Tag</dt>
+                  <dd>{active?.tag ?? "—"}</dd>
+                </div>
+              </dl>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <dt style={{ color: "var(--muted)" }}>Opacity</dt>
-              <dd style={{ margin: 0 }}>{opacity}%</dd>
+            <div className="cv-details__block">
+              <div className="cv-details__label">Scientific boundary</div>
+              <p className="cv-details__note">
+                Official CGIS layers use Qatar GIS. PC layers use guided SFIM+HPA
+                super-resolution (Esri structure + Sentinel color), with NDVI / NDMI /
+                LULC / Landsat over a faintly visible 2D satellite base. Hotspot /
+                UTFVI remain LST previews until validated.
+              </p>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <dt style={{ color: "var(--muted)" }}>Tag</dt>
-              <dd style={{ margin: 0 }}>{active?.tag ?? "—"}</dd>
-            </div>
-          </dl>
-        </div>
-        <div style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Scientific boundary</div>
-          <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.5 }}>
-            Official CGIS layers use Qatar GIS. PC layers use guided SFIM+HPA super-resolution
-            (Esri structure + Sentinel color), with NDVI / NDMI / LULC / Landsat over a faintly
-            visible 2D satellite base. Hotspot / UTFVI remain LST previews until validated.
-          </p>
-        </div>
-      </aside>
+          </aside>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -500,6 +500,23 @@ export function CityViewMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep SceneView filled when side panels open/close (fullscreen map).
+  useEffect(() => {
+    const el = host.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const eng = engine.current;
+      if (!eng || eng.destroyed || !eng.view) return;
+      try {
+        eng.view.resize();
+      } catch {
+        /* ignore */
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
+
   // Scope → fly camera without remounting (skip first paint — boot already set West Bay).
   const scopeReady = useRef(false);
   useEffect(() => {
