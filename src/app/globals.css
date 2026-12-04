@@ -121,6 +121,10 @@ textarea:focus-visible,
   .cv-panel.is-closed {
     display: none;
   }
+
+  .cv-dash-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 /* Collapsible workspace panels */
