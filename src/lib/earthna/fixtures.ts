@@ -41,6 +41,19 @@ export const DEMO_LAYERS: LayerCatalogueRow[] = [
     sort_order: 20,
   },
   {
+    id: "2b",
+    organization_id: DEMO_ACCESS.organization_id!,
+    mode_id: "gov_park_veg",
+    group_name: "Official Qatar GIS",
+    name: "Vegetation inside parks",
+    tag: "CGIS",
+    color: "#2f7a3e",
+    description:
+      "Park boundaries plus mapped vegetation/landscape patches that intersect parks, with NDVI underlay for living green cover",
+    status: "available",
+    sort_order: 21,
+  },
+  {
     id: "3",
     organization_id: DEMO_ACCESS.organization_id!,
     mode_id: "ndvi",

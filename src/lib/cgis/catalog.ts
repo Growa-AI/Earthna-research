@@ -137,6 +137,8 @@ export const GOVCAT: Record<string, GovCatEntry> = {
 /** mode_id → CGIS catalogue keys (from V18). */
 export const MODE_GOV_KEYS: Record<string, string[]> = {
   gov_green: ["parks", "vegetation", "mangrove"],
+  /** Park boundaries + plant-cover patches that intersect parks (custom loader). */
+  gov_park_veg: ["parks"],
   gov_parks: ["parks"],
   gov_vegetation: ["vegetation"],
   gov_mangrove: ["mangrove"],

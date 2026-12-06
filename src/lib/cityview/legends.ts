@@ -88,6 +88,16 @@ export function legendForMode(modeId: string | null | undefined): LegendItem[] {
     ];
   }
 
+  if (modeId === "gov_park_veg") {
+    return [
+      { color: "#111111", label: "Park boundary" },
+      { color: "#2f7a3e", label: "Mapped vegetation inside parks" },
+      { color: "#8a7a55", label: "Landscape areas inside parks" },
+      { color: "#b7a55c", label: "Play / sports surfaces" },
+      { color: "#80cdc1", label: "NDVI underlay (living green)" },
+    ];
+  }
+
   const govKeys = MODE_GOV_KEYS[modeId];
   if (govKeys?.length) return govLegend(govKeys);
 

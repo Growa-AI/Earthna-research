@@ -7,6 +7,11 @@ import {
   hexToRgba,
   officialUrl,
 } from "@/lib/cgis/catalog";
+import {
+  PARK_VEG_MODE,
+  buildParkVegetationGraphics,
+  parkBoundaryRenderer,
+} from "@/lib/cgis/parkVegetation";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
 import {
@@ -41,6 +46,9 @@ type Engine = {
   overlay: ArcAny | null;
   /** Harmonized PC visual under thematic intelligence. */
   overlayUnderlay: ArcAny | null;
+  /** Vegetation patches clipped to park boundaries (gov_park_veg). */
+  parkVegLayer: ArcAny | null;
+  parkVegWatch: ArcAny | null;
   edgeLayer: ArcAny | null;
   edgeStyle: ArcAny | null;
   edgeInfo: ArcAny | null;
@@ -50,6 +58,31 @@ type Engine = {
   modeRev: number;
   destroyed: boolean;
 };
+
+function clearParkVegLayer(eng: Engine) {
+  if (eng.parkVegLayer) {
+    try {
+      eng.parkVegLayer.visible = false;
+      eng.map.remove(eng.parkVegLayer);
+      eng.parkVegLayer.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    eng.parkVegLayer = null;
+  }
+}
+
+function clearParkVegetation(eng: Engine) {
+  if (eng.parkVegWatch) {
+    try {
+      eng.parkVegWatch.remove?.();
+    } catch {
+      /* ignore */
+    }
+    eng.parkVegWatch = null;
+  }
+  clearParkVegLayer(eng);
+}
 
 function forEachBasemapLayer(map: ArcAny, fn: (layer: ArcAny) => void) {
   const bm = map?.basemap;
@@ -154,6 +187,9 @@ function requireModules(names: string[]) {
           "WebTileLayer",
           "VectorTileLayer",
           "reactiveUtils",
+          "GraphicsLayer",
+          "Graphic",
+          "geometryEngine",
         ];
         const out: Record<string, ArcAny> = {};
         keys.forEach((k, i) => {
@@ -386,6 +422,9 @@ export function CityViewMap({
           "esri/layers/WebTileLayer",
           "esri/layers/VectorTileLayer",
           "esri/core/reactiveUtils",
+          "esri/layers/GraphicsLayer",
+          "esri/Graphic",
+          "esri/geometry/geometryEngine",
         ]);
         if (cancelled) return;
         if (apiKey) arc.config.apiKey = apiKey;
@@ -457,6 +496,8 @@ export function CityViewMap({
           govLayers: new Map(),
           overlay: null,
           overlayUnderlay: null,
+          parkVegLayer: null,
+          parkVegWatch: null,
           edgeLayer: null,
           edgeStyle: null,
           edgeInfo: null,
@@ -651,6 +692,7 @@ export function CityViewMap({
         }
         e[key] = null;
       }
+      clearParkVegetation(e);
       for (const [, layer] of govLayers) layer.visible = false;
 
       if (modeId === "city" || !modeId) {
@@ -659,6 +701,112 @@ export function CityViewMap({
         applyBuildingEdges(e, buildingEdges, edgeWidth);
         raiseGroundEdges(e, groundEdges);
         setStatus("Original 3D city · satellite ground · black building edges");
+        return;
+      }
+
+      // Park interiors: NDVI (living green) + CGIS plant patches that intersect parks.
+      if (modeId === PARK_VEG_MODE) {
+        showSatelliteBasemap(e, groundEdges);
+        setStatus("Loading vegetation inside parks…");
+        try {
+          const live = await planetaryIntelligenceLayer("ndvi", year, season, scope);
+          if (cancelled || rev !== e.modeRev) return;
+          if (live) {
+            const origin =
+              typeof window !== "undefined" ? window.location.origin : "";
+            const ndvi = new arc.WebTileLayer({
+              urlTemplate: toSrProxyTileTemplate(live.tileTemplate, origin, "thematic"),
+              title: "NDVI · living vegetation underlay",
+              copyright: live.copyright,
+              opacity: Math.min(op, 0.42),
+              listMode: "hide",
+            });
+            map.add(ndvi);
+            e.overlay = ndvi;
+          }
+
+          let parks = govLayers.get("parks");
+          const parkCat = GOVCAT.parks;
+          if (!parks) {
+            parks = new arc.FeatureLayer({
+              url: officialUrl("parks"),
+              title: `CGIS | ${parkCat.title}`,
+              visible: false,
+              definitionExpression: parkCat.where || "1=1",
+              labelsVisible: false,
+              elevationInfo: { mode: "on-the-ground" },
+              popupEnabled: true,
+              opacity: Math.min(op, 0.9),
+              listMode: "hide",
+              renderer: parkBoundaryRenderer(),
+            });
+            await parks.load();
+            if (cancelled || rev !== e.modeRev) {
+              parks.destroy();
+              return;
+            }
+            map.add(parks);
+            govLayers.set("parks", parks);
+          } else {
+            parks.definitionExpression = parkCat.where || "1=1";
+            parks.renderer = parkBoundaryRenderer();
+            parks.opacity = Math.min(op, 0.9);
+          }
+          parks.visible = true;
+
+          const refreshParkVeg = async () => {
+            const eng = engine.current;
+            if (!eng || eng.destroyed || cancelled || rev !== eng.modeRev) return;
+            const parksLayer = eng.govLayers.get("parks");
+            if (!parksLayer) return;
+            try {
+              const built = await buildParkVegetationGraphics({
+                arc: eng.arc,
+                view: eng.view,
+                parksLayer,
+                geometryEngine: eng.arc.geometryEngine,
+                opacity: Math.min(op, 0.92),
+              });
+              if (cancelled || rev !== eng.modeRev) {
+                built.layer.destroy?.();
+                return;
+              }
+              clearParkVegLayer(eng);
+              eng.map.add(built.layer);
+              eng.parkVegLayer = built.layer;
+              raiseGroundEdges(eng, groundEdges);
+              setStatus(
+                `Parks · ${built.stats.parks} boundaries · ${built.stats.patches} plant patches` +
+                  (built.stats.sources.vegetation
+                    ? ` · ${built.stats.sources.vegetation} veg`
+                    : "") +
+                  " · NDVI underlay",
+              );
+            } catch (err) {
+              console.warn("park vegetation refresh", err);
+              setStatus("Park vegetation query limited · showing park boundaries + NDVI");
+            }
+          };
+
+          await refreshParkVeg();
+          if (cancelled || rev !== e.modeRev) return;
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
+          raiseGroundEdges(e, groundEdges);
+
+          // Rebuild clipped plant patches when the camera settles.
+          e.parkVegWatch = arc.reactiveUtils.when(
+            () => view.stationary,
+            (stationary: boolean) => {
+              if (stationary) void refreshParkVeg();
+            },
+          );
+        } catch (err) {
+          showSatelliteBasemap(e, groundEdges);
+          raiseGroundEdges(e, groundEdges);
+          setStatus(
+            `Park vegetation unavailable · ${err instanceof Error ? err.message : "error"}`,
+          );
+        }
         return;
       }
 
