@@ -91,10 +91,27 @@ export function legendForMode(modeId: string | null | undefined): LegendItem[] {
   if (modeId === "gov_park_veg") {
     return [
       { color: "#111111", label: "Park boundary" },
-      { color: "#2f7a3e", label: "Mapped vegetation inside parks" },
+      { color: "#00E676", label: "Lawn" },
+      { color: "#00C853", label: "Wooded area" },
+      { color: "#64DD17", label: "Scrub" },
+      { color: "#AEEA00", label: "Flower bed" },
+      { color: "#76FF03", label: "Cultivated area" },
       { color: "#8a7a55", label: "Landscape areas inside parks" },
       { color: "#b7a55c", label: "Play / sports surfaces" },
       { color: "#80cdc1", label: "NDVI underlay (living green)" },
+    ];
+  }
+
+  if (modeId === "gov_vegetation") {
+    return [
+      { color: "#00E676", label: "Lawn" },
+      { color: "#00C853", label: "Wooded area" },
+      { color: "#64DD17", label: "Scrub" },
+      { color: "#AEEA00", label: "Flower bed" },
+      { color: "#76FF03", label: "Cultivated area" },
+      { color: "#1DE9B6", label: "Plantation" },
+      { color: "#00BFA5", label: "Vegetated reserve" },
+      { color: "#C6FF00", label: "Rockery" },
     ];
   }
 

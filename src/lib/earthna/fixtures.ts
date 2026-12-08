@@ -47,7 +47,7 @@ export const DEMO_LAYERS: LayerCatalogueRow[] = [
     group_name: "Official Qatar GIS",
     name: "Vegetation inside parks",
     tag: "CGIS",
-    color: "#2f7a3e",
+    color: "#00C853",
     description:
       "Park boundaries plus mapped vegetation/landscape patches that intersect parks, with NDVI underlay for living green cover",
     status: "available",

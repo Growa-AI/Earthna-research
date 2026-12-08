@@ -30,7 +30,19 @@ export const GOVCAT: Record<string, GovCatEntry> = {
   vegetation: {
     title: "Mapped vegetation",
     path: "Qatar_StreetMap_Hybrid_E/MapServer/19",
-    color: "#3E7946",
+    // Strong entity-level green — each GFCODE polygon is drawn separately.
+    color: "#00C853",
+    classField: "GFCODE",
+    classes: [
+      ["TGARLAWN", "Lawn", "#00E676"],
+      ["TGARWDAR", "Wooded area", "#00C853"],
+      ["TGARSCRB", "Scrub", "#64DD17"],
+      ["TGARFLBD", "Flower bed", "#AEEA00"],
+      ["TGARCLAR", "Cultivated area", "#76FF03"],
+      ["TGARPLTN", "Plantation", "#1DE9B6"],
+      ["TGARRSVR", "Vegetated reserve", "#00BFA5"],
+      ["TGARRCKY", "Rockery", "#C6FF00"],
+    ],
   },
   mangrove: {
     title: "Mapped mangroves",

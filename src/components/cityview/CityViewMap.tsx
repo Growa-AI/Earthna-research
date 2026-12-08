@@ -347,17 +347,28 @@ const GREEN_KEYS = new Set([
   "zoningGreen",
 ]);
 
-function govSymbol(color: string, opts?: { outlineOnly?: boolean; blackRing?: boolean }) {
+function govSymbol(
+  color: string,
+  opts?: { outlineOnly?: boolean; blackRing?: boolean; emphasize?: boolean },
+) {
   const blackRing = !!opts?.blackRing;
   const outlineOnly = !!opts?.outlineOnly;
+  const emphasize = !!opts?.emphasize;
   return {
     type: "simple-fill",
-    // Higher fill alpha so successive CGIS modes are visually distinct over satellite.
-    color: outlineOnly ? [0, 0, 0, 0] : hexToRgba(color, blackRing ? 0.55 : 0.72),
+    // Emphasized vegetation: near-opaque neon fill so every polygon entity pops.
+    color: outlineOnly
+      ? [0, 0, 0, 0]
+      : hexToRgba(color, emphasize ? 0.92 : blackRing ? 0.55 : 0.72),
     outline: {
-      // Thin black stroke around parks / green areas.
-      color: blackRing ? [17, 17, 17, 1] : outlineOnly ? hexToRgba(color, 1) : [17, 30, 19, 1],
-      width: blackRing ? 1.8 : outlineOnly ? 1.4 : 0.9,
+      color: emphasize
+        ? [8, 28, 12, 1]
+        : blackRing
+          ? [17, 17, 17, 1]
+          : outlineOnly
+            ? hexToRgba(color, 1)
+            : [17, 30, 19, 1],
+      width: emphasize ? 1.6 : blackRing ? 1.8 : outlineOnly ? 1.4 : 0.9,
     },
   };
 }
@@ -365,21 +376,22 @@ function govSymbol(color: string, opts?: { outlineOnly?: boolean; blackRing?: bo
 function govRenderer(key: string) {
   const c = GOVCAT[key];
   const blackRing = GREEN_KEYS.has(key);
+  const emphasize = key === "vegetation";
   if (c.classes && c.classField) {
     return {
       type: "unique-value",
       field: c.classField,
-      defaultSymbol: govSymbol(c.color, { blackRing }),
+      defaultSymbol: govSymbol(c.color, { blackRing, emphasize }),
       uniqueValueInfos: c.classes.map(([value, label, color]) => ({
         value,
         label,
-        symbol: govSymbol(color, { blackRing }),
+        symbol: govSymbol(color, { blackRing, emphasize }),
       })),
     };
   }
   return {
     type: "simple",
-    symbol: govSymbol(c.color, { outlineOnly: !!c.outline, blackRing }),
+    symbol: govSymbol(c.color, { outlineOnly: !!c.outline, blackRing, emphasize }),
   };
 }
 

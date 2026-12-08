@@ -15,10 +15,22 @@ export const PARK_VEG_MODE = "gov_park_veg" as const;
 export const PARK_VEG_COLORS = {
   parkOutline: "#111111",
   parkFill: "#d7e4cf",
-  vegetation: "#2f7a3e",
+  vegetation: "#00C853",
   landscape: "#8a7a55",
   playing: "#b7a55c",
 } as const;
+
+/** Strong per-entity colors for vegetation GFCODE classes inside parks. */
+const VEG_ENTITY_COLORS: Record<string, string> = {
+  TGARLAWN: "#00E676",
+  TGARWDAR: "#00C853",
+  TGARSCRB: "#64DD17",
+  TGARFLBD: "#AEEA00",
+  TGARCLAR: "#76FF03",
+  TGARPLTN: "#1DE9B6",
+  TGARRSVR: "#00BFA5",
+  TGARRCKY: "#C6FF00",
+};
 
 const PARKS_URL = `${GOVBASE}Qatar_StreetMap_Hybrid_E/MapServer/21`;
 const VEG_URL = `${GOVBASE}Qatar_StreetMap_Hybrid_E/MapServer/19`;
@@ -170,11 +182,20 @@ export async function buildParkVegetationGraphics(opts: {
         if (seen.has(id)) continue;
         seen.add(id);
         n += 1;
+        const gf = String(f.attributes?.GFCODE ?? "");
+        const color =
+          src.key === "vegetation"
+            ? VEG_ENTITY_COLORS[gf] ?? PARK_VEG_COLORS.vegetation
+            : src.color;
         graphics.push(
           new arc.Graphic({
             geometry: f.geometry,
             attributes: { ...f.attributes, source: src.key },
-            symbol: fillSymbol(src.color, src.key === "vegetation" ? 0.5 : 0.7, 0.82),
+            symbol: fillSymbol(
+              color,
+              src.key === "vegetation" ? 1.4 : 0.7,
+              src.key === "vegetation" ? 0.92 : 0.82,
+            ),
           }),
         );
       }
