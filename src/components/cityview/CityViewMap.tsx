@@ -12,6 +12,10 @@ import {
   buildParkVegetationGraphics,
   parkBoundaryRenderer,
 } from "@/lib/cgis/parkVegetation";
+import {
+  buildTreeGraphicsLayer,
+  fetchTreesForExtent,
+} from "@/lib/cgis/individualPlants";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
 import {
@@ -49,6 +53,9 @@ type Engine = {
   /** Vegetation patches clipped to park boundaries (gov_park_veg). */
   parkVegLayer: ArcAny | null;
   parkVegWatch: ArcAny | null;
+  /** Individual OSM tree points (gov_vegetation / plant coverage). */
+  treeLayer: ArcAny | null;
+  treeWatch: ArcAny | null;
   edgeLayer: ArcAny | null;
   edgeStyle: ArcAny | null;
   edgeInfo: ArcAny | null;
@@ -82,6 +89,69 @@ function clearParkVegetation(eng: Engine) {
     eng.parkVegWatch = null;
   }
   clearParkVegLayer(eng);
+}
+
+function clearTreeLayer(eng: Engine) {
+  if (eng.treeLayer) {
+    try {
+      eng.treeLayer.visible = false;
+      eng.map.remove(eng.treeLayer);
+      eng.treeLayer.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    eng.treeLayer = null;
+  }
+}
+
+function clearIndividualTrees(eng: Engine) {
+  if (eng.treeWatch) {
+    try {
+      eng.treeWatch.remove?.();
+    } catch {
+      /* ignore */
+    }
+    eng.treeWatch = null;
+  }
+  clearTreeLayer(eng);
+}
+
+async function refreshIndividualTrees(eng: Engine, rev: number) {
+  if (!eng.view?.extent) return;
+  const ext = eng.view.extent;
+  // Prefer geographic coords for Overpass.
+  let west = ext.xmin;
+  let south = ext.ymin;
+  let east = ext.xmax;
+  let north = ext.ymax;
+  try {
+    if (ext.spatialReference && !ext.spatialReference.isWGS84) {
+      const geo = await eng.arc.webMercatorUtils?.webMercatorToGeographic?.(ext);
+      if (geo) {
+        west = geo.xmin;
+        south = geo.ymin;
+        east = geo.xmax;
+        north = geo.ymax;
+      }
+    }
+  } catch {
+    /* keep extent as-is */
+  }
+
+  const result = await fetchTreesForExtent({ xmin: west, ymin: south, xmax: east, ymax: north });
+  if (eng.destroyed || rev !== eng.modeRev) return result;
+
+  clearTreeLayer(eng);
+  if (result.trees.length) {
+    const layer = buildTreeGraphicsLayer({
+      arc: eng.arc,
+      trees: result.trees,
+      use3d: result.trees.length <= 2500,
+    });
+    eng.map.add(layer);
+    eng.treeLayer = layer;
+  }
+  return result;
 }
 
 function forEachBasemapLayer(map: ArcAny, fn: (layer: ArcAny) => void) {
@@ -190,6 +260,7 @@ function requireModules(names: string[]) {
           "GraphicsLayer",
           "Graphic",
           "geometryEngine",
+          "webMercatorUtils",
         ];
         const out: Record<string, ArcAny> = {};
         keys.forEach((k, i) => {
@@ -437,6 +508,7 @@ export function CityViewMap({
           "esri/layers/GraphicsLayer",
           "esri/Graphic",
           "esri/geometry/geometryEngine",
+          "esri/geometry/support/webMercatorUtils",
         ]);
         if (cancelled) return;
         if (apiKey) arc.config.apiKey = apiKey;
@@ -510,6 +582,8 @@ export function CityViewMap({
           overlayUnderlay: null,
           parkVegLayer: null,
           parkVegWatch: null,
+          treeLayer: null,
+          treeWatch: null,
           edgeLayer: null,
           edgeStyle: null,
           edgeInfo: null,
@@ -705,6 +779,7 @@ export function CityViewMap({
         e[key] = null;
       }
       clearParkVegetation(e);
+      clearIndividualTrees(e);
       for (const [, layer] of govLayers) layer.visible = false;
 
       if (modeId === "city" || !modeId) {
@@ -817,6 +892,107 @@ export function CityViewMap({
           raiseGroundEdges(e, groundEdges);
           setStatus(
             `Park vegetation unavailable · ${err instanceof Error ? err.message : "error"}`,
+          );
+        }
+        return;
+      }
+
+      // Official vegetation polygons miss most living green and have no plant points.
+      // Stack: green screening (gaps) + strong CGIS polygons + OSM individual trees.
+      if (modeId === "gov_vegetation") {
+        showSatelliteBasemap(e, groundEdges);
+        setStatus("Loading mapped vegetation + individual plants…");
+        try {
+          const live = await planetaryIntelligenceLayer("green", year, season, scope);
+          if (cancelled || rev !== e.modeRev) return;
+          const origin =
+            typeof window !== "undefined" ? window.location.origin : "";
+          if (live?.underlay) {
+            const under = new arc.WebTileLayer({
+              urlTemplate: toSrProxyTileTemplate(live.underlay.tileTemplate, origin),
+              title: live.underlay.title,
+              copyright: live.underlay.copyright,
+              opacity: Math.min(op, live.underlay.opacity ?? PC_OVERLAY.underlayOpacity),
+              listMode: "hide",
+            });
+            map.add(under);
+            e.overlayUnderlay = under;
+          }
+          if (live) {
+            const green = new arc.WebTileLayer({
+              urlTemplate: toSrProxyTileTemplate(live.tileTemplate, origin, "thematic"),
+              title: "PC · green screening (unmapped living cover)",
+              copyright: live.copyright,
+              opacity: Math.min(op, 0.38),
+              listMode: "hide",
+            });
+            map.add(green);
+            e.overlay = green;
+          }
+
+          const vegKey = "vegetation";
+          let veg = govLayers.get(vegKey);
+          const cat = GOVCAT[vegKey];
+          if (!veg) {
+            veg = new arc.FeatureLayer({
+              url: officialUrl(vegKey),
+              title: `CGIS | ${cat.title}`,
+              visible: false,
+              definitionExpression: cat.where || "1=1",
+              labelsVisible: false,
+              elevationInfo: { mode: "on-the-ground" },
+              popupEnabled: true,
+              opacity: Math.min(1, Math.max(op, 0.88)),
+              listMode: "hide",
+              renderer: govRenderer(vegKey),
+            });
+            await veg.load();
+            if (cancelled || rev !== e.modeRev) {
+              veg.destroy();
+              return;
+            }
+            map.add(veg);
+            govLayers.set(vegKey, veg);
+          } else {
+            veg.definitionExpression = cat.where || "1=1";
+            veg.renderer = govRenderer(vegKey);
+            veg.opacity = Math.min(1, Math.max(op, 0.88));
+          }
+          veg.visible = true;
+
+          const treeResult = await refreshIndividualTrees(e, rev);
+          if (cancelled || rev !== e.modeRev) return;
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
+          raiseGroundEdges(e, groundEdges);
+          const treeCount = treeResult?.trees?.length ?? 0;
+          setStatus(
+            treeCount
+              ? `Mapped vegetation polygons + ${treeCount} individual trees (OSM) · green screening for gaps`
+              : `Mapped vegetation polygons · green screening for gaps · individual trees unavailable`,
+          );
+
+          e.treeWatch = arc.reactiveUtils.when(
+            () => view.stationary,
+            async (stationary: boolean) => {
+              if (!stationary) return;
+              const eng = engine.current;
+              if (!eng || eng.destroyed || rev !== eng.modeRev) return;
+              const next = await refreshIndividualTrees(eng, rev);
+              if (eng.destroyed || rev !== eng.modeRev) return;
+              raiseGroundEdges(eng, groundEdges);
+              const n = next?.trees?.length ?? 0;
+              setStatus(
+                n
+                  ? `Mapped vegetation polygons + ${n} individual trees (OSM) · green screening for gaps`
+                  : `Mapped vegetation polygons · green screening for gaps · no OSM trees in view`,
+              );
+            },
+          );
+        } catch (err) {
+          showSatelliteBasemap(e, groundEdges);
+          raiseGroundEdges(e, groundEdges);
+          setStatus(
+            `Vegetation mode unavailable · ${err instanceof Error ? err.message : "error"}`,
           );
         }
         return;

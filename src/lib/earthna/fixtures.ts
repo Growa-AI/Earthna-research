@@ -54,6 +54,19 @@ export const DEMO_LAYERS: LayerCatalogueRow[] = [
     sort_order: 21,
   },
   {
+    id: "2c",
+    organization_id: DEMO_ACCESS.organization_id!,
+    mode_id: "gov_vegetation",
+    group_name: "Official Qatar GIS",
+    name: "Mapped vegetation + individual plants",
+    tag: "CGIS",
+    color: "#00FF6A",
+    description:
+      "CGIS vegetation polygons by type, OSM individual tree points, and satellite green screening for living cover CGIS misses",
+    status: "available",
+    sort_order: 22,
+  },
+  {
     id: "3",
     organization_id: DEMO_ACCESS.organization_id!,
     mode_id: "ndvi",
