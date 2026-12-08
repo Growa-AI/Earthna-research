@@ -62,7 +62,7 @@ export const DEMO_LAYERS: LayerCatalogueRow[] = [
     tag: "CGIS",
     color: "#00FF6A",
     description:
-      "Individual plant markers from OSM and satellite imagery peaks; CGIS vegetation as outlines only (not filled blobs), plus green screening for gaps",
+      "Canopy polygon traced on each plant from imagery (and OSM trees); CGIS area blobs stay off; light green screening for gaps",
     status: "available",
     sort_order: 22,
   },

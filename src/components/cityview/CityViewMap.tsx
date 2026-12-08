@@ -54,7 +54,7 @@ type Engine = {
   /** Vegetation patches clipped to park boundaries (gov_park_veg). */
   parkVegLayer: ArcAny | null;
   parkVegWatch: ArcAny | null;
-  /** Individual OSM tree points (gov_vegetation / plant coverage). */
+  /** Individual plant canopy polygons (gov_vegetation). */
   treeLayer: ArcAny | null;
   treeWatch: ArcAny | null;
   edgeLayer: ArcAny | null;
@@ -151,7 +151,6 @@ async function refreshIndividualTrees(eng: Engine, rev: number) {
     const layer = buildTreeGraphicsLayer({
       arc: eng.arc,
       plants: result.plants,
-      use3d: result.plants.length <= 1200 && result.osm > 0,
     });
     eng.map.add(layer);
     eng.treeLayer = layer;
@@ -917,10 +916,10 @@ export function CityViewMap({
         return;
       }
 
-      // CGIS vegetation is area blobs — outline only + OSM/imagery plant points.
+      // Trace a canopy polygon on each plant — do not draw CGIS area blobs.
       if (modeId === "gov_vegetation") {
         showSatelliteBasemap(e, groundEdges);
-        setStatus("Loading individual plants (OSM + imagery)…");
+        setStatus("Tracing plant canopy polygons…");
         try {
           const live = await planetaryIntelligenceLayer("green", year, season, scope);
           if (cancelled || rev !== e.modeRev) return;
@@ -940,28 +939,29 @@ export function CityViewMap({
           if (live) {
             const green = new arc.WebTileLayer({
               urlTemplate: toSrProxyTileTemplate(live.tileTemplate, origin, "thematic"),
-              title: "PC · green screening (unmapped living cover)",
+              title: "PC · green screening (gaps between plants)",
               copyright: live.copyright,
-              opacity: Math.min(op, 0.38),
+              opacity: Math.min(op, 0.22),
               listMode: "hide",
             });
             map.add(green);
             e.overlay = green;
           }
 
+          // Keep CGIS vegetation loaded but hidden — area polygons engulf plants.
           const vegKey = "vegetation";
           let veg = govLayers.get(vegKey);
           const cat = GOVCAT[vegKey];
           if (!veg) {
             veg = new arc.FeatureLayer({
               url: officialUrl(vegKey),
-              title: `CGIS | ${cat.title}`,
+              title: `CGIS | ${cat.title} (hidden area blobs)`,
               visible: false,
               definitionExpression: cat.where || "1=1",
               labelsVisible: false,
               elevationInfo: { mode: "on-the-ground" },
-              popupEnabled: true,
-              opacity: Math.min(1, Math.max(op, 0.88)),
+              popupEnabled: false,
+              opacity: 0,
               listMode: "hide",
               renderer: govRenderer(vegKey),
             });
@@ -975,9 +975,9 @@ export function CityViewMap({
           } else {
             veg.definitionExpression = cat.where || "1=1";
             veg.renderer = govRenderer(vegKey);
-            veg.opacity = Math.min(1, Math.max(op, 0.88));
+            veg.opacity = 0;
           }
-          veg.visible = true;
+          veg.visible = false;
 
           const treeResult = await refreshIndividualTrees(e, rev);
           if (cancelled || rev !== e.modeRev) return;
@@ -986,8 +986,8 @@ export function CityViewMap({
           const plantCount = treeResult?.plants?.length ?? 0;
           setStatus(
             plantCount
-              ? `${plantCount} individual plants · CGIS outlines only · ${treeResult?.osm ?? 0} OSM + ${treeResult?.imagery ?? 0} imagery`
-              : `CGIS vegetation outlines · no plant points yet · ${treeResult?.error ?? "zoom in"}`,
+              ? `${plantCount} plant canopy polygons · ${treeResult?.osm ?? 0} OSM + ${treeResult?.imagery ?? 0} imagery · CGIS blobs off`
+              : `No plant canopies yet · ${treeResult?.error ?? "zoom closer on trees"}`,
           );
 
           e.treeWatch = arc.reactiveUtils.when(
@@ -1002,8 +1002,8 @@ export function CityViewMap({
               const n = next?.plants?.length ?? 0;
               setStatus(
                 n
-                  ? `${n} individual plants · CGIS outlines only · ${next?.osm ?? 0} OSM + ${next?.imagery ?? 0} imagery`
-                  : `CGIS vegetation outlines · no plant points in view · zoom closer`,
+                  ? `${n} plant canopy polygons · ${next?.osm ?? 0} OSM + ${next?.imagery ?? 0} imagery · CGIS blobs off`
+                  : `No plant canopies in view · zoom closer on trees`,
               );
             },
           );

@@ -1,9 +1,10 @@
 /**
- * Individual plants are not in CGIS vegetation polygons (those are area blobs).
- * Combine OSM tree points + imagery canopy peaks so each plant is a marker.
+ * Individual plants as canopy polygons (not CGIS area blobs, not bare points).
+ * OSM trees + imagery-traced canopy rings.
  */
 
 import type { OsmTree } from "@/lib/osm/trees";
+import { circleRing } from "@/lib/plants/geometry";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ArcAny = any;
@@ -15,37 +16,24 @@ export type PlantPoint = {
   label?: string | null;
   heightM?: number | null;
   score?: number;
+  /** Closed canopy footprint [lon, lat][]. */
+  ring: [number, number][];
+  radiusM: number;
 };
 
-export const PLANT_POINT_COLOR = "#00FF6A";
+export const PLANT_FILL = "#00FF6A";
+export const PLANT_FILL_IMAGERY = "#B8FF2E";
 
-export function treeSymbol3d(heightM: number | null | undefined) {
-  const h = Math.max(5, Math.min(14, heightM ?? 8));
-  const w = Math.max(2.4, Math.min(7, h * 0.5));
+function canopySymbol(kind: "osm" | "imagery") {
+  const fill =
+    kind === "osm" ? [0, 255, 106, 0.88] : [184, 255, 46, 0.84];
   return {
-    type: "point-3d",
-    symbolLayers: [
-      {
-        type: "object",
-        resource: { primitive: "cone" },
-        height: h,
-        width: w,
-        depth: w,
-        material: { color: PLANT_POINT_COLOR },
-        anchor: "bottom",
-      },
-    ],
-  };
-}
-
-export function treeSymbolMarker(kind: "osm" | "imagery" = "imagery") {
-  const color = kind === "osm" ? [0, 255, 106, 0.98] : [180, 255, 40, 0.95];
-  return {
-    type: "simple-marker",
-    style: "circle",
-    color,
-    size: kind === "osm" ? 9 : 7,
-    outline: { color: [8, 40, 16, 1], width: 1.5 },
+    type: "simple-fill",
+    color: fill,
+    outline: {
+      color: [6, 32, 12, 1],
+      width: 1.6,
+    },
   };
 }
 
@@ -62,7 +50,6 @@ export function extentToWgs84(ext: {
   let east = ext.xmax;
   let north = ext.ymax;
 
-  // Web Mercator meters → geographic
   const looksMercator =
     Math.abs(west) > 180 ||
     Math.abs(east) > 180 ||
@@ -92,6 +79,13 @@ export function extentToWgs84(ext: {
     return null;
   }
   return { west, south, east, north };
+}
+
+function osmRadiusM(t: OsmTree) {
+  if (t.heightM && Number.isFinite(t.heightM)) {
+    return Math.max(2.2, Math.min(9, t.heightM * 0.38));
+  }
+  return 3.4;
 }
 
 export async function fetchPlantPointsForExtent(extent: {
@@ -130,12 +124,15 @@ export async function fetchPlantPointsForExtent(extent: {
     const key = `${Math.round(t.lon / cell)}_${Math.round(t.lat / cell)}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const radiusM = osmRadiusM(t);
     plants.push({
       lon: t.lon,
       lat: t.lat,
       kind: "osm",
       label: t.species || t.genus,
       heightM: t.heightM,
+      radiusM,
+      ring: circleRing(t.lon, t.lat, radiusM, 14),
     });
   }
 
@@ -143,16 +140,23 @@ export async function fetchPlantPointsForExtent(extent: {
     lon: number;
     lat: number;
     score: number;
+    ring?: [number, number][];
+    radiusM?: number;
   }>;
   for (const p of detected) {
     const key = `${Math.round(p.lon / cell)}_${Math.round(p.lat / cell)}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const radiusM = p.radiusM && p.radiusM > 0 ? p.radiusM : 3.2;
+    const ring =
+      p.ring && p.ring.length >= 4 ? p.ring : circleRing(p.lon, p.lat, radiusM, 14);
     plants.push({
       lon: p.lon,
       lat: p.lat,
       kind: "imagery",
       score: p.score,
+      radiusM,
+      ring,
     });
   }
 
@@ -169,34 +173,33 @@ export async function fetchPlantPointsForExtent(extent: {
   };
 }
 
+/** Draw each plant as a canopy polygon with a strong green fill + dark outline. */
 export function buildTreeGraphicsLayer(opts: {
   arc: Record<string, ArcAny>;
   plants: PlantPoint[];
-  use3d: boolean;
+  use3d?: boolean;
 }): ArcAny {
-  const { arc, plants, use3d } = opts;
+  const { arc, plants } = opts;
   const graphics = plants.map(
     (t) =>
       new arc.Graphic({
         geometry: {
-          type: "point",
-          longitude: t.lon,
-          latitude: t.lat,
+          type: "polygon",
+          rings: [t.ring],
         },
         attributes: {
           kind: t.kind,
           label: t.label,
           height_m: t.heightM,
           score: t.score,
+          radius_m: t.radiusM,
         },
-        symbol: use3d && t.kind === "osm"
-          ? treeSymbol3d(t.heightM)
-          : treeSymbolMarker(t.kind),
+        symbol: canopySymbol(t.kind),
       }),
   );
 
   return new arc.GraphicsLayer({
-    title: "Individual plants",
+    title: "Individual plant canopies",
     listMode: "hide",
     elevationInfo: { mode: "on-the-ground" },
     graphics,

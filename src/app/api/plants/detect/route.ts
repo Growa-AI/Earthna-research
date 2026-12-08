@@ -62,8 +62,8 @@ export async function GET(req: NextRequest) {
       plants,
       count: plants.length,
       bbox: { west: w, south: s, east: e, north: n },
-      source: "Esri World Imagery canopy peaks",
-      note: "Individual plant candidates from imagery — not CGIS area blobs.",
+      source: "Esri World Imagery canopy polygons",
+      note: "Each plant includes a closed canopy ring traced from imagery — not CGIS area blobs.",
     });
   } catch (err) {
     return NextResponse.json(
