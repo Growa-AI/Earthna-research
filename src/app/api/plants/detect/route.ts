@@ -4,7 +4,7 @@ import { detectPlantsFromImagery } from "@/lib/plants/detectFromImagery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 25;
+export const maxDuration = 20;
 
 export async function GET(req: NextRequest) {
   const gate = await requireEarthnaReader();
@@ -36,9 +36,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "bbox outside Qatar envelope" }, { status: 400 });
   }
 
-  // Keep detection tractable — shrink oversized views around center.
-  // ~0.03° ≈ 3 km; detector covers up to 64 imagery tiles inside this window.
-  const maxDeg = 0.03;
+  // Tight window so serverless stays under the ~20s platform timeout.
+  const maxDeg = 0.018;
   let w = west;
   let e = east;
   let s = south;
@@ -57,14 +56,14 @@ export async function GET(req: NextRequest) {
   try {
     const plants = await detectPlantsFromImagery(
       { west: w, south: s, east: e, north: n },
-      { limit: 4500, minScore: 0.08 },
+      { limit: 1800, minScore: 0.09, deadlineMs: 14_000 },
     );
     return NextResponse.json({
       plants,
       count: plants.length,
       bbox: { west: w, south: s, east: e, north: n },
       source: "Esri World Imagery canopy polygons",
-      note: "Each plant includes a closed canopy ring traced from imagery — not CGIS area blobs.",
+      note: "Fast peak detection with plant-scale canopy rings.",
     });
   } catch (err) {
     return NextResponse.json(

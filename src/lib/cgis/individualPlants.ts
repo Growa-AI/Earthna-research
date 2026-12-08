@@ -181,23 +181,23 @@ export function buildTreeGraphicsLayer(opts: {
   use3d?: boolean;
 }): ArcAny {
   const { arc, plants } = opts;
-  const graphics = plants.map(
-    (t) =>
-      new arc.Graphic({
-        geometry: {
-          type: "polygon",
-          rings: [t.ring],
-        },
-        attributes: {
-          kind: t.kind,
-          label: t.label,
-          height_m: t.heightM,
-          score: t.score,
-          radius_m: t.radiusM,
-        },
-        symbol: canopySymbol(t.kind),
-      }),
-  );
+  const wgs84 = { wkid: 4326 };
+  const graphics = plants.map((t) => {
+    const geometry = arc.Polygon
+      ? new arc.Polygon({ rings: [t.ring], spatialReference: wgs84 })
+      : { type: "polygon", rings: [t.ring], spatialReference: wgs84 };
+    return new arc.Graphic({
+      geometry,
+      attributes: {
+        kind: t.kind,
+        label: t.label,
+        height_m: t.heightM,
+        score: t.score,
+        radius_m: t.radiusM,
+      },
+      symbol: canopySymbol(t.kind),
+    });
+  });
 
   return new arc.GraphicsLayer({
     title: "Individual plant canopies",

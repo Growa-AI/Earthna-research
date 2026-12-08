@@ -265,6 +265,7 @@ function requireModules(names: string[]) {
           "Graphic",
           "geometryEngine",
           "webMercatorUtils",
+          "Polygon",
         ];
         const out: Record<string, ArcAny> = {};
         keys.forEach((k, i) => {
@@ -528,6 +529,7 @@ export function CityViewMap({
           "esri/Graphic",
           "esri/geometry/geometryEngine",
           "esri/geometry/support/webMercatorUtils",
+          "esri/geometry/Polygon",
         ]);
         if (cancelled) return;
         if (apiKey) arc.config.apiKey = apiKey;
@@ -948,20 +950,20 @@ export function CityViewMap({
             e.overlay = green;
           }
 
-          // Keep CGIS vegetation loaded but hidden — area polygons engulf plants.
+          // CGIS area outlines as fallback only — plant canopy polygons are primary.
           const vegKey = "vegetation";
           let veg = govLayers.get(vegKey);
           const cat = GOVCAT[vegKey];
           if (!veg) {
             veg = new arc.FeatureLayer({
               url: officialUrl(vegKey),
-              title: `CGIS | ${cat.title} (hidden area blobs)`,
+              title: `CGIS | ${cat.title} (outline fallback)`,
               visible: false,
               definitionExpression: cat.where || "1=1",
               labelsVisible: false,
               elevationInfo: { mode: "on-the-ground" },
               popupEnabled: false,
-              opacity: 0,
+              opacity: 0.55,
               listMode: "hide",
               renderer: govRenderer(vegKey),
             });
@@ -975,19 +977,20 @@ export function CityViewMap({
           } else {
             veg.definitionExpression = cat.where || "1=1";
             veg.renderer = govRenderer(vegKey);
-            veg.opacity = 0;
+            veg.opacity = 0.55;
           }
-          veg.visible = false;
 
           const treeResult = await refreshIndividualTrees(e, rev);
           if (cancelled || rev !== e.modeRev) return;
+          const plantCount = treeResult?.plants?.length ?? 0;
+          // Show CGIS outlines only when plant detection returned nothing.
+          veg.visible = plantCount === 0;
           applyBuildingEdges(e, buildingEdges, edgeWidth);
           raiseGroundEdges(e, groundEdges);
-          const plantCount = treeResult?.plants?.length ?? 0;
           setStatus(
             plantCount
-              ? `${plantCount} plant canopy polygons · ${treeResult?.osm ?? 0} OSM + ${treeResult?.imagery ?? 0} imagery · CGIS blobs off`
-              : `No plant canopies yet · ${treeResult?.error ?? "zoom closer on trees"}`,
+              ? `${plantCount} plant canopy polygons · ${treeResult?.osm ?? 0} OSM + ${treeResult?.imagery ?? 0} imagery`
+              : `No plant canopies · CGIS outlines · ${treeResult?.error ?? "zoom closer"}`,
           );
 
           e.treeWatch = arc.reactiveUtils.when(
@@ -1000,10 +1003,12 @@ export function CityViewMap({
               if (eng.destroyed || rev !== eng.modeRev) return;
               raiseGroundEdges(eng, groundEdges);
               const n = next?.plants?.length ?? 0;
+              const vegLayer = eng.govLayers.get("vegetation");
+              if (vegLayer) vegLayer.visible = n === 0;
               setStatus(
                 n
-                  ? `${n} plant canopy polygons · ${next?.osm ?? 0} OSM + ${next?.imagery ?? 0} imagery · CGIS blobs off`
-                  : `No plant canopies in view · zoom closer on trees`,
+                  ? `${n} plant canopy polygons · ${next?.osm ?? 0} OSM + ${next?.imagery ?? 0} imagery`
+                  : `No plant canopies · CGIS outlines · ${next?.error ?? "zoom closer"}`,
               );
             },
           );

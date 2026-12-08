@@ -1,7 +1,6 @@
 /**
- * Detect individual plant canopies from Esri World Imagery.
- * Dense coverage: local dark-green peaks + fill-in sampling so isolated
- * trees are not skipped. Each plant gets a closed canopy ring.
+ * Fast individual plant canopy detection from Esri World Imagery.
+ * Tuned for Vercel ≤20s: few tiles, peak-only, compact circle rings.
  */
 
 import sharp from "sharp";
@@ -12,7 +11,6 @@ export type DetectedPlant = {
   lat: number;
   score: number;
   source: "imagery";
-  /** Closed canopy ring [lon, lat][] (first point repeated at end). */
   ring: [number, number][];
   radiusM: number;
 };
@@ -53,7 +51,7 @@ async function fetchTile(z: number, x: number, y: number): Promise<Buffer | null
   try {
     const res = await fetch(esriUrl(z, x, y), {
       headers: { Accept: "image/*" },
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(6_000),
       cache: "force-cache",
     });
     if (!res.ok) return null;
@@ -63,27 +61,21 @@ async function fetchTile(z: number, x: number, y: number): Promise<Buffer | null
   }
 }
 
-/**
- * Qatar arid imagery: trees are dark olive / dark-green discs on sand or lawn.
- * Prefer darkness + mild green over bright lawn alone.
- */
+/** Dark olive / green canopy score for arid Qatar imagery. */
 function vegScore(r: number, g: number, b: number) {
-  if (b > g + 22 && b > 95) return -1; // water
-  if (r > 185 && g > 165 && b > 150) return -1; // bright concrete
+  if (b > g + 22 && b > 95) return -1;
+  if (r > 185 && g > 165 && b > 150) return -1;
   const mean = (r + g + b) / 3;
-  if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10 && mean > 145) return -1; // gray road
+  if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10 && mean > 145) return -1;
 
   const sum = r + g + b + 1;
   const exg = (2 * g - r - b) / sum;
   const darkness = 1 - sum / (255 * 3);
-
-  // Dark canopy / olive shrub typical of Doha street trees.
   const darkCanopy =
     mean < 125 && g >= r - 12 && g >= b - 8 && b < 150 && darkness > 0.32;
   const mildGreen = exg > 0.015 && mean < 160;
   const olive =
     g > 35 && r > 25 && b < g + 12 && darkness > 0.25 && exg > -0.04 && mean < 145;
-
   if (!darkCanopy && !mildGreen && !olive) return -1;
 
   return (
@@ -105,12 +97,14 @@ function pixelToLonLat(
 ) {
   const nw = tileToLonLat(tx, ty, zoom);
   const se = tileToLonLat(tx + 1, ty + 1, zoom);
-  const lon = nw.lon + ((se.lon - nw.lon) * (px + 0.5)) / tileSize;
-  const lat = nw.lat + ((se.lat - nw.lat) * (py + 0.5)) / tileSize;
-  return { lon, lat };
+  return {
+    lon: nw.lon + ((se.lon - nw.lon) * (px + 0.5)) / tileSize,
+    lat: nw.lat + ((se.lat - nw.lat) * (py + 0.5)) / tileSize,
+  };
 }
 
-function traceCanopyRing(
+/** Estimate canopy radius from a few radial samples (cheap). */
+function estimateRadiusM(
   scores: Float32Array,
   w: number,
   h: number,
@@ -118,71 +112,37 @@ function traceCanopyRing(
   peakY: number,
   peakScore: number,
   minScore: number,
-  tx: number,
-  ty: number,
-  zoom: number,
-  tileSize: number,
   mpp: number,
-): { ring: [number, number][]; radiusM: number; lon: number; lat: number } {
-  // Stay on the dark disc — do not bleed into surrounding lawn.
+) {
   const thresh = Math.max(minScore * 0.55, peakScore * 0.55);
-  const maxPx = Math.max(3, Math.round(6.5 / mpp));
-  const rays = 16;
-  const edgePts: { x: number; y: number; r: number }[] = [];
-
+  const maxPx = Math.max(3, Math.round(6 / mpp));
+  let sum = 0;
+  const rays = 8;
   for (let i = 0; i < rays; i++) {
     const ang = (i / rays) * Math.PI * 2;
     const dx = Math.cos(ang);
     const dy = Math.sin(ang);
-    let lastGood = 1.0;
+    let last = 1;
     for (let step = 1; step <= maxPx; step++) {
       const x = Math.round(peakX + dx * step);
       const y = Math.round(peakY + dy * step);
       if (x < 0 || y < 0 || x >= w || y >= h) break;
-      const s = scores[y * w + x]!;
-      if (s < thresh) break;
-      lastGood = step + 0.2;
+      if (scores[y * w + x]! < thresh) break;
+      last = step;
     }
-    edgePts.push({
-      x: peakX + dx * lastGood,
-      y: peakY + dy * lastGood,
-      r: lastGood,
-    });
+    sum += last;
   }
-
-  const avgR = edgePts.reduce((a, p) => a + p.r, 0) / edgePts.length;
-  const c = pixelToLonLat(peakX, peakY, tx, ty, zoom, tileSize);
-
-  // Plant-scale canopies only (street tree / shrub), never lawn blobs.
-  const minRm = 1.8;
-  const maxRm = 6.2;
-  const radiusM = clamp(avgR * mpp, minRm, maxRm);
-  if (avgR < 1.5 || avgR * mpp > 7) {
-    return {
-      ring: circleRing(c.lon, c.lat, radiusM, 12),
-      radiusM,
-      lon: c.lon,
-      lat: c.lat,
-    };
-  }
-
-  const ring: [number, number][] = edgePts.map((p) => {
-    const ll = pixelToLonLat(p.x, p.y, tx, ty, zoom, tileSize);
-    return [ll.lon, ll.lat] as [number, number];
-  });
-  ring.push(ring[0]!);
-  return { ring, radiusM, lon: c.lon, lat: c.lat };
+  return clamp((sum / rays) * mpp, 1.8, 5.8);
 }
 
 type Peak = {
   lon: number;
   lat: number;
   score: number;
-  ring: [number, number][];
   radiusM: number;
 };
 
-function collectPeaksOnTile(
+function peaksOnTile(
   scores: Float32Array,
   w: number,
   h: number,
@@ -193,16 +153,15 @@ function collectPeaksOnTile(
   mpp: number,
   minScore: number,
   bbox: BBox,
+  perTileCap: number,
 ): Peak[] {
-  const peaks: Peak[] = [];
-  // Tighter NMS (~1.2–1.6 m) so adjacent street trees stay separate.
   const nms = 3;
   const candidates: { x: number; y: number; score: number }[] = [];
 
-  for (let y = nms; y < h - nms; y++) {
-    for (let x = nms; x < w - nms; x++) {
-      const i = y * w + x;
-      const s = scores[i]!;
+  // Stride-2 scan — ~4× faster, still finds street-tree discs.
+  for (let y = nms; y < h - nms; y += 2) {
+    for (let x = nms; x < w - nms; x += 2) {
+      const s = scores[y * w + x]!;
       if (s < minScore) continue;
       let isMax = true;
       for (let dy = -nms; dy <= nms && isMax; dy++) {
@@ -214,131 +173,49 @@ function collectPeaksOnTile(
           }
         }
       }
-      if (!isMax) continue;
-      candidates.push({ x, y, score: s });
+      if (isMax) candidates.push({ x, y, score: s });
     }
   }
 
   candidates.sort((a, b) => b.score - a.score);
+  const out: Peak[] = [];
+  const cell = Math.max(3, Math.round(4 / mpp));
+  const used = new Set<string>();
 
-  // Fill-in: also sample strong vegetation every ~stride px if not near a peak.
-  // Catches trees that are not local maxima (plateaus / flattened imagery).
-  const stride = 5;
-  const occupied = new Uint8Array(w * h);
-  const markRadius = 4;
-  const mark = (cx: number, cy: number) => {
-    for (let dy = -markRadius; dy <= markRadius; dy++) {
-      for (let dx = -markRadius; dx <= markRadius; dx++) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x < 0 || y < 0 || x >= w || y >= h) continue;
-        occupied[y * w + x] = 1;
-      }
-    }
-  };
-
-  for (const p of candidates.slice(0, 420)) {
-    const traced = traceCanopyRing(
-      scores,
-      w,
-      h,
-      p.x,
-      p.y,
-      p.score,
-      minScore,
-      tx,
-      ty,
-      zoom,
-      tileSize,
-      mpp,
-    );
+  for (const p of candidates) {
+    if (out.length >= perTileCap) break;
+    const key = `${Math.round(p.x / cell)}_${Math.round(p.y / cell)}`;
+    if (used.has(key)) continue;
+    used.add(key);
+    const ll = pixelToLonLat(p.x, p.y, tx, ty, zoom, tileSize);
     if (
-      traced.lon < bbox.west ||
-      traced.lon > bbox.east ||
-      traced.lat < bbox.south ||
-      traced.lat > bbox.north
+      ll.lon < bbox.west ||
+      ll.lon > bbox.east ||
+      ll.lat < bbox.south ||
+      ll.lat > bbox.north
     ) {
       continue;
     }
-    peaks.push({
-      lon: traced.lon,
-      lat: traced.lat,
+    out.push({
+      lon: ll.lon,
+      lat: ll.lat,
       score: p.score,
-      ring: traced.ring,
-      radiusM: traced.radiusM,
+      radiusM: estimateRadiusM(scores, w, h, p.x, p.y, p.score, minScore, mpp),
     });
-    mark(p.x, p.y);
   }
-
-  const fillMin = minScore * 0.85;
-  for (let y = stride; y < h - stride; y += stride) {
-    for (let x = stride; x < w - stride; x += stride) {
-      const i = y * w + x;
-      if (occupied[i]) continue;
-      const s = scores[i]!;
-      if (s < fillMin) continue;
-      // Prefer darker center than immediate ring (tree disc vs flat lawn).
-      let ringMean = 0;
-      let n = 0;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          ringMean += scores[(y + dy) * w + (x + dx)]!;
-          n++;
-        }
-      }
-      ringMean /= n;
-      if (s + 0.04 < ringMean) continue;
-
-      const traced = traceCanopyRing(
-        scores,
-        w,
-        h,
-        x,
-        y,
-        s,
-        minScore,
-        tx,
-        ty,
-        zoom,
-        tileSize,
-        mpp,
-      );
-      if (
-        traced.lon < bbox.west ||
-        traced.lon > bbox.east ||
-        traced.lat < bbox.south ||
-        traced.lat > bbox.north
-      ) {
-        continue;
-      }
-      peaks.push({
-        lon: traced.lon,
-        lat: traced.lat,
-        score: s * 0.92,
-        ring: traced.ring,
-        radiusM: traced.radiusM,
-      });
-      mark(x, y);
-    }
-  }
-
-  return peaks;
+  return out;
 }
 
-/**
- * Detect plant canopies in a geographic bbox.
- * Covers the full bbox tile set (capped) so edge trees are not dropped.
- */
 export async function detectPlantsFromImagery(
   bbox: BBox,
-  opts?: { zoom?: number; limit?: number; minScore?: number },
+  opts?: { zoom?: number; limit?: number; minScore?: number; deadlineMs?: number },
 ): Promise<DetectedPlant[]> {
+  const started = Date.now();
+  const deadlineMs = opts?.deadlineMs ?? 14_000;
   const spanDeg = Math.max(bbox.east - bbox.west, bbox.north - bbox.south);
-  // Finer tiles when the view is tight — more plants resolved.
-  const zoom = opts?.zoom ?? (spanDeg < 0.012 ? 19 : 18);
-  const limit = opts?.limit ?? 4000;
-  const minScore = opts?.minScore ?? 0.08;
+  const zoom = opts?.zoom ?? (spanDeg < 0.01 ? 19 : 18);
+  const limit = opts?.limit ?? 1800;
+  const minScore = opts?.minScore ?? 0.09;
 
   const tl = lonLatToTile(bbox.west, bbox.north, zoom);
   const br = lonLatToTile(bbox.east, bbox.south, zoom);
@@ -347,15 +224,13 @@ export async function detectPlantsFromImagery(
   const y0 = Math.min(tl.y, br.y);
   const y1 = Math.max(tl.y, br.y);
 
-  // Cover the view — previously maxSpan=3 left most of the map untraced.
-  const maxTiles = 64;
+  // Hard cap for serverless latency (≤ ~5×5 tiles).
+  const maxTiles = 25;
   let xa = x0;
   let xb = x1;
   let ya = y0;
   let yb = y1;
-  const tilesX = xb - xa + 1;
-  const tilesY = yb - ya + 1;
-  if (tilesX * tilesY > maxTiles) {
+  if ((xb - xa + 1) * (yb - ya + 1) > maxTiles) {
     const cx = Math.floor((xa + xb) / 2);
     const cy = Math.floor((ya + yb) / 2);
     const half = Math.floor(Math.sqrt(maxTiles) / 2);
@@ -366,25 +241,27 @@ export async function detectPlantsFromImagery(
   }
 
   const tileSize = 256;
-  const midLat = (bbox.south + bbox.north) / 2;
-  const mpp = metersPerPixel(midLat, zoom);
-  const peaks: Peak[] = [];
-
+  const mpp = metersPerPixel((bbox.south + bbox.north) / 2, zoom);
   const jobs: { tx: number; ty: number }[] = [];
   for (let ty = ya; ty <= yb; ty++) {
-    for (let tx = xa; tx <= xb; tx++) {
-      jobs.push({ tx, ty });
-    }
+    for (let tx = xa; tx <= xb; tx++) jobs.push({ tx, ty });
   }
 
-  // Fetch tiles in small parallel batches.
-  const batch = 6;
+  const peaks: Peak[] = [];
+  const perTileCap = Math.max(80, Math.ceil(limit / Math.max(1, jobs.length)) + 40);
+  const batch = 5;
+
   for (let i = 0; i < jobs.length; i += batch) {
+    if (Date.now() - started > deadlineMs) break;
+    if (peaks.length >= limit * 2) break;
+
     const slice = jobs.slice(i, i + batch);
     const buffers = await Promise.all(
       slice.map(({ tx, ty }) => fetchTile(zoom, tx, ty)),
     );
+
     for (let j = 0; j < slice.length; j++) {
+      if (Date.now() - started > deadlineMs) break;
       const buf = buffers[j];
       if (!buf) continue;
       const { tx, ty } = slice[j]!;
@@ -394,14 +271,14 @@ export async function detectPlantsFromImagery(
         .toBuffer({ resolveWithObject: true });
       const w = info.width;
       const h = info.height;
-      const channels = info.channels;
+      const ch = info.channels;
       const scores = new Float32Array(w * h);
       for (let p = 0; p < w * h; p++) {
-        const o = p * channels;
+        const o = p * ch;
         scores[p] = vegScore(data[o]!, data[o + 1]!, data[o + 2]!);
       }
       peaks.push(
-        ...collectPeaksOnTile(
+        ...peaksOnTile(
           scores,
           w,
           h,
@@ -412,6 +289,7 @@ export async function detectPlantsFromImagery(
           mpp,
           minScore,
           bbox,
+          perTileCap,
         ),
       );
     }
@@ -419,19 +297,19 @@ export async function detectPlantsFromImagery(
 
   peaks.sort((a, b) => b.score - a.score);
   const kept: DetectedPlant[] = [];
-  // ~4 m cells — denser than before so neighbouring trees stay distinct.
-  const cell = 0.000035;
+  const cell = 0.00004;
   const occupied = new Set<string>();
   for (const p of peaks) {
     const key = `${Math.round(p.lon / cell)}_${Math.round(p.lat / cell)}`;
     if (occupied.has(key)) continue;
     occupied.add(key);
+    // Compact 10-point circle — still a canopy polygon, tiny JSON.
     kept.push({
       lon: p.lon,
       lat: p.lat,
       score: p.score,
       source: "imagery",
-      ring: p.ring,
+      ring: circleRing(p.lon, p.lat, p.radiusM, 10),
       radiusM: p.radiusM,
     });
     if (kept.length >= limit) break;
