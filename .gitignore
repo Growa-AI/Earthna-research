@@ -41,3 +41,10 @@ yarn-error.log*
 next-env.d.ts
 
 !.env.example
+
+# ML scan outputs / envs
+/data/veg_scan/
+/ml/**/.venv/
+/ml/**/*.pt
+/ml/**/__pycache__/
+/ml/**/*.egg-info/

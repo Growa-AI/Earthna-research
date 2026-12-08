@@ -61,9 +61,18 @@ async function fetchTile(z: number, x: number, y: number): Promise<Buffer | null
   }
 }
 
+/** True for open gulf / coastal turquoise / marina water — never a plant. */
+function isWaterRgb(r: number, g: number, b: number) {
+  const mean = (r + g + b) / 3;
+  if (b > g + 12 && b > r + 18 && b > 70) return true; // blue-dominant sea
+  if (b > 90 && g > 70 && b >= g - 5 && b > r + 10 && mean < 180) return true; // turquoise
+  if (mean < 55 && b >= g && b >= r - 5) return true; // dark water
+  return false;
+}
+
 /** Dark olive / green canopy score for arid Qatar imagery. */
 function vegScore(r: number, g: number, b: number) {
-  if (b > g + 22 && b > 95) return -1;
+  if (isWaterRgb(r, g, b)) return -1;
   if (r > 185 && g > 165 && b > 150) return -1;
   const mean = (r + g + b) / 3;
   if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10 && mean > 145) return -1;
@@ -71,11 +80,13 @@ function vegScore(r: number, g: number, b: number) {
   const sum = r + g + b + 1;
   const exg = (2 * g - r - b) / sum;
   const darkness = 1 - sum / (255 * 3);
+  // Require green ≥ blue so sea pixels never score as canopy.
+  if (b > g + 6) return -1;
   const darkCanopy =
-    mean < 125 && g >= r - 12 && g >= b - 8 && b < 150 && darkness > 0.32;
-  const mildGreen = exg > 0.015 && mean < 160;
+    mean < 125 && g >= r - 12 && g >= b - 8 && b < 140 && darkness > 0.32;
+  const mildGreen = exg > 0.015 && mean < 160 && g >= b;
   const olive =
-    g > 35 && r > 25 && b < g + 12 && darkness > 0.25 && exg > -0.04 && mean < 145;
+    g > 35 && r > 25 && b < g + 8 && darkness > 0.25 && exg > -0.04 && mean < 145;
   if (!darkCanopy && !mildGreen && !olive) return -1;
 
   return (
