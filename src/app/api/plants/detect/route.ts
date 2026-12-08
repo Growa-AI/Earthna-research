@@ -37,7 +37,8 @@ export async function GET(req: NextRequest) {
   }
 
   // Keep detection tractable — shrink oversized views around center.
-  const maxDeg = 0.045;
+  // ~0.03° ≈ 3 km; detector covers up to 64 imagery tiles inside this window.
+  const maxDeg = 0.03;
   let w = west;
   let e = east;
   let s = south;
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
   try {
     const plants = await detectPlantsFromImagery(
       { west: w, south: s, east: e, north: n },
-      { zoom: 18, limit: 1600, minScore: 0.1 },
+      { limit: 4500, minScore: 0.08 },
     );
     return NextResponse.json({
       plants,

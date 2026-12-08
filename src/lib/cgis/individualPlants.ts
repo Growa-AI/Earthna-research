@@ -117,7 +117,8 @@ export async function fetchPlantPointsForExtent(extent: {
 
   const plants: PlantPoint[] = [];
   const seen = new Set<string>();
-  const cell = 0.00005;
+  // Keep neighbouring street trees as separate canopy polygons (~4 m).
+  const cell = 0.000035;
 
   const osmTrees = (osmRes.ok ? osmRes.j.trees : []) as OsmTree[];
   for (const t of osmTrees) {
