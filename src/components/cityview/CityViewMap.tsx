@@ -14,7 +14,8 @@ import {
 } from "@/lib/cgis/parkVegetation";
 import {
   buildTreeGraphicsLayer,
-  fetchTreesForExtent,
+  extentToWgs84,
+  fetchPlantPointsForExtent,
 } from "@/lib/cgis/individualPlants";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
@@ -117,36 +118,40 @@ function clearIndividualTrees(eng: Engine) {
 }
 
 async function refreshIndividualTrees(eng: Engine, rev: number) {
-  if (!eng.view?.extent) return;
+  if (!eng.view?.extent) return { plants: [], osm: 0, imagery: 0, error: "no extent" };
   const ext = eng.view.extent;
-  // Prefer geographic coords for Overpass.
-  let west = ext.xmin;
-  let south = ext.ymin;
-  let east = ext.xmax;
-  let north = ext.ymax;
+  let xmin = ext.xmin;
+  let ymin = ext.ymin;
+  let xmax = ext.xmax;
+  let ymax = ext.ymax;
   try {
-    if (ext.spatialReference && !ext.spatialReference.isWGS84) {
-      const geo = await eng.arc.webMercatorUtils?.webMercatorToGeographic?.(ext);
-      if (geo) {
-        west = geo.xmin;
-        south = geo.ymin;
-        east = geo.xmax;
-        north = geo.ymax;
-      }
+    const geo = eng.arc.webMercatorUtils?.webMercatorToGeographic?.(ext);
+    if (geo && Number.isFinite(geo.xmin)) {
+      xmin = geo.xmin;
+      ymin = geo.ymin;
+      xmax = geo.xmax;
+      ymax = geo.ymax;
     }
   } catch {
-    /* keep extent as-is */
+    /* fall through to numeric mercator decode */
   }
+  const wgs = extentToWgs84({ xmin, ymin, xmax, ymax });
+  if (!wgs) return { plants: [], osm: 0, imagery: 0, error: "bad extent" };
 
-  const result = await fetchTreesForExtent({ xmin: west, ymin: south, xmax: east, ymax: north });
+  const result = await fetchPlantPointsForExtent({
+    xmin: wgs.west,
+    ymin: wgs.south,
+    xmax: wgs.east,
+    ymax: wgs.north,
+  });
   if (eng.destroyed || rev !== eng.modeRev) return result;
 
   clearTreeLayer(eng);
-  if (result.trees.length) {
+  if (result.plants.length) {
     const layer = buildTreeGraphicsLayer({
       arc: eng.arc,
-      trees: result.trees,
-      use3d: result.trees.length <= 2500,
+      plants: result.plants,
+      use3d: result.plants.length <= 1200 && result.osm > 0,
     });
     eng.map.add(layer);
     eng.treeLayer = layer;
@@ -427,19 +432,19 @@ function govSymbol(
   const emphasize = !!opts?.emphasize;
   return {
     type: "simple-fill",
-    // Emphasized vegetation: near-opaque neon fill so every polygon entity pops.
+    // Vegetation uses outline-only so area blobs do not swallow individual plants.
     color: outlineOnly
       ? [0, 0, 0, 0]
       : hexToRgba(color, emphasize ? 0.92 : blackRing ? 0.55 : 0.72),
     outline: {
-      color: emphasize
-        ? [8, 28, 12, 1]
-        : blackRing
-          ? [17, 17, 17, 1]
-          : outlineOnly
-            ? hexToRgba(color, 1)
+      color: outlineOnly
+        ? hexToRgba(color, 1)
+        : emphasize
+          ? [8, 28, 12, 1]
+          : blackRing
+            ? [17, 17, 17, 1]
             : [17, 30, 19, 1],
-      width: emphasize ? 1.6 : blackRing ? 1.8 : outlineOnly ? 1.4 : 0.9,
+      width: outlineOnly ? 2.2 : emphasize ? 1.6 : blackRing ? 1.8 : 0.9,
     },
   };
 }
@@ -447,22 +452,37 @@ function govSymbol(
 function govRenderer(key: string) {
   const c = GOVCAT[key];
   const blackRing = GREEN_KEYS.has(key);
-  const emphasize = key === "vegetation";
+  // Vegetation polygons are area blobs — draw as outlines so individual
+  // plant markers stay the primary entity signal (see user screenshot).
+  const vegetationOutline = key === "vegetation";
+  const emphasize = false;
   if (c.classes && c.classField) {
     return {
       type: "unique-value",
       field: c.classField,
-      defaultSymbol: govSymbol(c.color, { blackRing, emphasize }),
+      defaultSymbol: govSymbol(c.color, {
+        blackRing,
+        emphasize,
+        outlineOnly: vegetationOutline || !!c.outline,
+      }),
       uniqueValueInfos: c.classes.map(([value, label, color]) => ({
         value,
         label,
-        symbol: govSymbol(color, { blackRing, emphasize }),
+        symbol: govSymbol(color, {
+          blackRing: vegetationOutline ? true : blackRing,
+          emphasize,
+          outlineOnly: vegetationOutline || !!c.outline,
+        }),
       })),
     };
   }
   return {
     type: "simple",
-    symbol: govSymbol(c.color, { outlineOnly: !!c.outline, blackRing, emphasize }),
+    symbol: govSymbol(c.color, {
+      outlineOnly: vegetationOutline || !!c.outline,
+      blackRing,
+      emphasize,
+    }),
   };
 }
 
@@ -897,11 +917,10 @@ export function CityViewMap({
         return;
       }
 
-      // Official vegetation polygons miss most living green and have no plant points.
-      // Stack: green screening (gaps) + strong CGIS polygons + OSM individual trees.
+      // CGIS vegetation is area blobs — outline only + OSM/imagery plant points.
       if (modeId === "gov_vegetation") {
         showSatelliteBasemap(e, groundEdges);
-        setStatus("Loading mapped vegetation + individual plants…");
+        setStatus("Loading individual plants (OSM + imagery)…");
         try {
           const live = await planetaryIntelligenceLayer("green", year, season, scope);
           if (cancelled || rev !== e.modeRev) return;
@@ -964,11 +983,11 @@ export function CityViewMap({
           if (cancelled || rev !== e.modeRev) return;
           applyBuildingEdges(e, buildingEdges, edgeWidth);
           raiseGroundEdges(e, groundEdges);
-          const treeCount = treeResult?.trees?.length ?? 0;
+          const plantCount = treeResult?.plants?.length ?? 0;
           setStatus(
-            treeCount
-              ? `Mapped vegetation polygons + ${treeCount} individual trees (OSM) · green screening for gaps`
-              : `Mapped vegetation polygons · green screening for gaps · individual trees unavailable`,
+            plantCount
+              ? `${plantCount} individual plants · CGIS outlines only · ${treeResult?.osm ?? 0} OSM + ${treeResult?.imagery ?? 0} imagery`
+              : `CGIS vegetation outlines · no plant points yet · ${treeResult?.error ?? "zoom in"}`,
           );
 
           e.treeWatch = arc.reactiveUtils.when(
@@ -980,11 +999,11 @@ export function CityViewMap({
               const next = await refreshIndividualTrees(eng, rev);
               if (eng.destroyed || rev !== eng.modeRev) return;
               raiseGroundEdges(eng, groundEdges);
-              const n = next?.trees?.length ?? 0;
+              const n = next?.plants?.length ?? 0;
               setStatus(
                 n
-                  ? `Mapped vegetation polygons + ${n} individual trees (OSM) · green screening for gaps`
-                  : `Mapped vegetation polygons · green screening for gaps · no OSM trees in view`,
+                  ? `${n} individual plants · CGIS outlines only · ${next?.osm ?? 0} OSM + ${next?.imagery ?? 0} imagery`
+                  : `CGIS vegetation outlines · no plant points in view · zoom closer`,
               );
             },
           );

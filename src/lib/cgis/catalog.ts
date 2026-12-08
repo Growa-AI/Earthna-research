@@ -30,7 +30,7 @@ export const GOVCAT: Record<string, GovCatEntry> = {
   vegetation: {
     title: "Mapped vegetation",
     path: "Qatar_StreetMap_Hybrid_E/MapServer/19",
-    // Strong entity-level green — each GFCODE polygon is drawn separately.
+    // Area blobs only — CityView draws these as outlines; plants come from OSM/imagery points.
     color: "#00C853",
     classField: "GFCODE",
     classes: [

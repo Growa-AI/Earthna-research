@@ -104,14 +104,12 @@ export function legendForMode(modeId: string | null | undefined): LegendItem[] {
 
   if (modeId === "gov_vegetation") {
     return [
-      { color: "#00FF6A", label: "Individual tree / plant (OSM point)" },
-      { color: "#00E676", label: "Lawn (CGIS polygon)" },
-      { color: "#00C853", label: "Wooded area (CGIS polygon)" },
-      { color: "#64DD17", label: "Scrub (CGIS polygon)" },
-      { color: "#AEEA00", label: "Flower bed (CGIS polygon)" },
-      { color: "#76FF03", label: "Cultivated area (CGIS polygon)" },
-      { color: "#1DE9B6", label: "Plantation (CGIS polygon)" },
-      { color: "#358221", label: "Unmapped living green (satellite screening)" },
+      { color: "#00FF6A", label: "Individual plant (OSM / imagery point)" },
+      { color: "#B4FF28", label: "Canopy peak from satellite photo" },
+      { color: "#00E676", label: "CGIS lawn outline (area, not a plant)" },
+      { color: "#00C853", label: "CGIS wooded outline (area, not a plant)" },
+      { color: "#64DD17", label: "CGIS scrub outline" },
+      { color: "#358221", label: "Living green gaps (satellite screening)" },
     ];
   }
 
