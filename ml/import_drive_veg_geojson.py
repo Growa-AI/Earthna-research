@@ -11,14 +11,13 @@ Example:
   python ml/import_drive_veg_geojson.py \\
     --input /path/to/qatar_vegetation.geojson \\
     --out-dir /tmp/nn_sql \\
-    --min-area 40 --max-area 1200
+    --min-area 8 --max-area 80000 --simplify 0.00001
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 from pathlib import Path
 
 import ijson
@@ -32,8 +31,8 @@ def main() -> int:
     p.add_argument("--out-dir", default="/tmp/nn_sql")
     p.add_argument("--min-area", type=float, default=8)
     p.add_argument("--max-area", type=float, default=80000)
-    p.add_argument("--batch-size", type=int, default=900)
-    p.add_argument("--simplify", type=float, default=0.0001)
+    p.add_argument("--batch-size", type=int, default=700)
+    p.add_argument("--simplify", type=float, default=0.00001)
     args = p.parse_args()
 
     out = Path(args.out_dir)
@@ -93,15 +92,18 @@ def main() -> int:
                 if g.geom_type not in ("Polygon", "MultiPolygon"):
                     skipped += 1
                     continue
-                lat = float(g.centroid.y)
-                area_m2 = float(g.area) * 111320.0 * (111320.0 * max(0.2, abs(math.cos(math.radians(lat)))))
-                if area_m2 < 25:
-                    skipped += 1
-                    continue
+                out_cls = cls
+                out_id = int(props.get("class_id") or 1)
+                if a >= 8000:
+                    out_cls = "lawn_turf"
+                    out_id = 2
+                elif a >= 2500:
+                    out_cls = "scrub"
+                    out_id = 4
                 batch.append(
                     {
-                        "c": cls,
-                        "i": int(props.get("class_id") or 1),
+                        "c": out_cls,
+                        "i": out_id,
                         "s": float(props.get("score") or 0),
                         "a": round(float(a), 1),
                         "g": mapping(g),

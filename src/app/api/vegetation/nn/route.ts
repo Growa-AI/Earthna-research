@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const south = Number(sp.get("south"));
   const east = Number(sp.get("east"));
   const north = Number(sp.get("north"));
-  const limit = Math.min(8000, Math.max(1, Number(sp.get("limit") || 5000)));
+  const limit = Math.min(10000, Math.max(1, Number(sp.get("limit") || 8000)));
   const minArea = Number(sp.get("min_area") || 8);
   const maxArea = Number(sp.get("max_area") || 80000);
 
@@ -38,8 +38,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "bbox outside Qatar envelope" }, { status: 400 });
   }
 
-  // Prefer the real view extent; only shrink very wide national views.
-  const maxDeg = 0.05;
+  // Keep the real view; only shrink country-scale extents.
+  const maxDeg = 0.04;
   let w = west;
   let e = east;
   let s = south;
@@ -76,7 +76,6 @@ export async function GET(req: NextRequest) {
       count,
       bbox: { west: w, south: s, east: e, north: n },
       source: "earthna.nn_vegetation",
-      note: "Full Qatar NN scan; viewport capped for performance.",
     });
   } catch (err) {
     return NextResponse.json(

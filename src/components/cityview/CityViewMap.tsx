@@ -1001,7 +1001,7 @@ export function CityViewMap({
           const n = first?.count ?? 0;
           setStatus(
             n
-              ? `${n} NN polygons in view · full Qatar scan (zoom for density)`
+              ? `${n} NN canopy outlines in view (source GeoJSON fidelity)`
               : `No NN polygons in view · ${first?.error ?? "zoom to vegetated area"}`,
           );
           e.nnWatch = arc.reactiveUtils.when(
@@ -1016,7 +1016,7 @@ export function CityViewMap({
               const c = next?.count ?? 0;
               setStatus(
                 c
-                  ? `${c} NN polygons in view · full Qatar scan (zoom for density)`
+                  ? `${c} NN canopy outlines in view (source GeoJSON fidelity)`
                   : `No NN polygons in view · ${next?.error ?? "zoom closer"}`,
               );
             },
