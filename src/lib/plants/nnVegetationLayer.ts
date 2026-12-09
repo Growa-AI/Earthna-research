@@ -97,7 +97,7 @@ export async function fetchNnVegetationForExtent(extent: {
     south: String(extent.south),
     east: String(extent.east),
     north: String(extent.north),
-    limit: "2000",
+    limit: "1200",
   });
   try {
     const res = await fetch(`/api/vegetation/nn?${params}`, { cache: "no-store" });

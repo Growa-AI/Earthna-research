@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const south = Number(sp.get("south"));
   const east = Number(sp.get("east"));
   const north = Number(sp.get("north"));
-  const limit = Math.min(3000, Math.max(1, Number(sp.get("limit") || 2000)));
+  const limit = Math.min(1500, Math.max(1, Number(sp.get("limit") || 1200)));
   const minArea = Number(sp.get("min_area") || 25);
   const maxArea = Number(sp.get("max_area") || 2500);
 
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Keep requests tractable for PostGIS + SceneView (avoids statement timeout).
-  const maxDeg = 0.02;
+  const maxDeg = 0.016;
   let w = west;
   let e = east;
   let s = south;
