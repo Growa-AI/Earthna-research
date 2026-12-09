@@ -1001,7 +1001,7 @@ export function CityViewMap({
           const n = first?.count ?? 0;
           setStatus(
             n
-              ? `${n} NN canopy outlines in view (source GeoJSON fidelity)`
+              ? `${n} NN canopy outlines · land only (no sea/roads)`
               : `No NN polygons in view · ${first?.error ?? "zoom to vegetated area"}`,
           );
           e.nnWatch = arc.reactiveUtils.when(
@@ -1016,7 +1016,7 @@ export function CityViewMap({
               const c = next?.count ?? 0;
               setStatus(
                 c
-                  ? `${c} NN canopy outlines in view (source GeoJSON fidelity)`
+                  ? `${c} NN canopy outlines · land only (no sea/roads)`
                   : `No NN polygons in view · ${next?.error ?? "zoom closer"}`,
               );
             },

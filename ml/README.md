@@ -20,11 +20,25 @@ CityView mode **`nn_vegetation`** reads `earthna.nn_vegetation` via `/api/vegeta
 python ml/import_drive_veg_geojson.py \
   --input /path/to/qatar_vegetation.geojson \
   --out-dir /tmp/nn_sql \
-  --min-area 40 --max-area 1200
+  --min-area 8 --max-area 80000 --simplify 0.00001
 # apply each /tmp/nn_sql/*.sql in the Supabase SQL editor (or MCP execute_sql)
 ```
 
-Filters plant-scale polygons (drops water + oversized blobs), simplifies rings,
-and writes insert batches for `earthna.nn_vegetation`.
+Filters plant-scale polygons (drops water + oversized blobs), simplifies rings
+lightly to keep canopy outline fidelity, and writes insert batches for
+`earthna.nn_vegetation`.
 
 Classes: `tree_canopy`, `lawn_turf`, `crop_field`, `scrub`, `mangrove`, `greenhouse`
+
+## 3. Land + road masks (hide sea / outside Qatar / on roads)
+
+```bash
+python ml/build_qatar_masks.py \
+  --land-sql /tmp/qatar_land_mask.sql \
+  --road-dir /tmp/road_batches
+# apply land SQL once, then each road batch
+```
+
+Uses CGIS MunicipalityE for Qatar land and StreetMap Hybrid transportation
+polygons for carriageways. CityView RPC keeps only land features whose centroid
+is not on a road polygon.
