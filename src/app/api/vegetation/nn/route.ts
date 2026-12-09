@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const south = Number(sp.get("south"));
   const east = Number(sp.get("east"));
   const north = Number(sp.get("north"));
-  const limit = Math.min(8000, Math.max(1, Number(sp.get("limit") || 4000)));
+  const limit = Math.min(3000, Math.max(1, Number(sp.get("limit") || 2000)));
   const minArea = Number(sp.get("min_area") || 25);
   const maxArea = Number(sp.get("max_area") || 2500);
 
@@ -38,8 +38,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "bbox outside Qatar envelope" }, { status: 400 });
   }
 
-  // Keep requests tractable for SceneView.
-  const maxDeg = 0.04;
+  // Keep requests tractable for PostGIS + SceneView (avoids statement timeout).
+  const maxDeg = 0.02;
   let w = west;
   let e = east;
   let s = south;
@@ -47,8 +47,8 @@ export async function GET(req: NextRequest) {
   if (e - w > maxDeg || n - s > maxDeg) {
     const mx = (w + e) / 2;
     const my = (s + n) / 2;
-    const hx = Math.min(maxDeg / 2, (e - w) / 2);
-    const hy = Math.min(maxDeg / 2, (n - s) / 2);
+    const hx = maxDeg / 2;
+    const hy = maxDeg / 2;
     w = mx - hx;
     e = mx + hx;
     s = my - hy;
