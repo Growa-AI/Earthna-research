@@ -30,9 +30,9 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--input", required=True)
     p.add_argument("--out-dir", default="/tmp/nn_sql")
-    p.add_argument("--min-area", type=float, default=40)
-    p.add_argument("--max-area", type=float, default=1200)
-    p.add_argument("--batch-size", type=int, default=1200)
+    p.add_argument("--min-area", type=float, default=8)
+    p.add_argument("--max-area", type=float, default=80000)
+    p.add_argument("--batch-size", type=int, default=900)
     p.add_argument("--simplify", type=float, default=0.0001)
     args = p.parse_args()
 
