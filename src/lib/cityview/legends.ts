@@ -110,6 +110,17 @@ export function legendForMode(modeId: string | null | undefined): LegendItem[] {
     ];
   }
 
+  if (modeId === "nn_vegetation") {
+    return [
+      { color: "#00FF6A", label: "Tree canopy (NN scan)" },
+      { color: "#7CFF3A", label: "Lawn / turf" },
+      { color: "#C6FF00", label: "Crop field" },
+      { color: "#A8E063", label: "Scrub" },
+      { color: "#1DE9B6", label: "Mangrove-like" },
+      { color: "#FFD54F", label: "Greenhouse" },
+    ];
+  }
+
   const govKeys = MODE_GOV_KEYS[modeId];
   if (govKeys?.length) return govLegend(govKeys);
 

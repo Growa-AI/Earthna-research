@@ -17,6 +17,10 @@ import {
   extentToWgs84,
   fetchPlantPointsForExtent,
 } from "@/lib/cgis/individualPlants";
+import {
+  buildNnVegetationLayer,
+  fetchNnVegetationForExtent,
+} from "@/lib/plants/nnVegetationLayer";
 import { CAMERAS, ESRI } from "@/lib/esri/config";
 import { absoluteStyle, stylizeTopo } from "@/lib/esri/groundEdges";
 import {
@@ -57,6 +61,9 @@ type Engine = {
   /** Individual plant canopy polygons (gov_vegetation). */
   treeLayer: ArcAny | null;
   treeWatch: ArcAny | null;
+  /** Nationwide NN vegetation polygons (nn_vegetation). */
+  nnLayer: ArcAny | null;
+  nnWatch: ArcAny | null;
   edgeLayer: ArcAny | null;
   edgeStyle: ArcAny | null;
   edgeInfo: ArcAny | null;
@@ -115,6 +122,67 @@ function clearIndividualTrees(eng: Engine) {
     eng.treeWatch = null;
   }
   clearTreeLayer(eng);
+}
+
+function clearNnLayer(eng: Engine) {
+  if (eng.nnLayer) {
+    try {
+      eng.nnLayer.visible = false;
+      eng.map.remove(eng.nnLayer);
+      eng.nnLayer.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    eng.nnLayer = null;
+  }
+}
+
+function clearNnVegetation(eng: Engine) {
+  if (eng.nnWatch) {
+    try {
+      eng.nnWatch.remove?.();
+    } catch {
+      /* ignore */
+    }
+    eng.nnWatch = null;
+  }
+  clearNnLayer(eng);
+}
+
+async function refreshNnVegetation(eng: Engine, rev: number) {
+  if (!eng.view?.extent) return { count: 0, error: "no extent" };
+  const ext = eng.view.extent;
+  let xmin = ext.xmin;
+  let ymin = ext.ymin;
+  let xmax = ext.xmax;
+  let ymax = ext.ymax;
+  try {
+    const geo = eng.arc.webMercatorUtils?.webMercatorToGeographic?.(ext);
+    if (geo && Number.isFinite(geo.xmin)) {
+      xmin = geo.xmin;
+      ymin = geo.ymin;
+      xmax = geo.xmax;
+      ymax = geo.ymax;
+    }
+  } catch {
+    /* fall through */
+  }
+  const wgs = extentToWgs84({ xmin, ymin, xmax, ymax });
+  if (!wgs) return { count: 0, error: "bad extent" };
+
+  const result = await fetchNnVegetationForExtent(wgs);
+  if (eng.destroyed || rev !== eng.modeRev) return result;
+
+  clearNnLayer(eng);
+  if (result.features.length) {
+    const layer = buildNnVegetationLayer({
+      arc: eng.arc,
+      features: result.features,
+    });
+    eng.map.add(layer);
+    eng.nnLayer = layer;
+  }
+  return result;
 }
 
 async function refreshIndividualTrees(eng: Engine, rev: number) {
@@ -605,6 +673,8 @@ export function CityViewMap({
           parkVegWatch: null,
           treeLayer: null,
           treeWatch: null,
+          nnLayer: null,
+          nnWatch: null,
           edgeLayer: null,
           edgeStyle: null,
           edgeInfo: null,
@@ -801,6 +871,7 @@ export function CityViewMap({
       }
       clearParkVegetation(e);
       clearIndividualTrees(e);
+      clearNnVegetation(e);
       for (const [, layer] of govLayers) layer.visible = false;
 
       if (modeId === "city" || !modeId) {
@@ -913,6 +984,48 @@ export function CityViewMap({
           raiseGroundEdges(e, groundEdges);
           setStatus(
             `Park vegetation unavailable · ${err instanceof Error ? err.message : "error"}`,
+          );
+        }
+        return;
+      }
+
+      // Nationwide NN scan polygons (imported qatar_vegetation.geojson → PostGIS).
+      if (modeId === "nn_vegetation") {
+        showSatelliteBasemap(e, groundEdges);
+        setStatus("Loading NN vegetation polygons…");
+        try {
+          const first = await refreshNnVegetation(e, rev);
+          if (cancelled || rev !== e.modeRev) return;
+          applyBuildingEdges(e, buildingEdges, edgeWidth);
+          raiseGroundEdges(e, groundEdges);
+          const n = first?.count ?? 0;
+          setStatus(
+            n
+              ? `${n} NN canopy polygons in view (Qatar scan)`
+              : `No NN polygons in view · ${first?.error ?? "zoom to vegetated area"}`,
+          );
+          e.nnWatch = arc.reactiveUtils.when(
+            () => view.stationary,
+            async (stationary: boolean) => {
+              if (!stationary) return;
+              const eng = engine.current;
+              if (!eng || eng.destroyed || rev !== eng.modeRev) return;
+              const next = await refreshNnVegetation(eng, rev);
+              if (eng.destroyed || rev !== eng.modeRev) return;
+              raiseGroundEdges(eng, groundEdges);
+              const c = next?.count ?? 0;
+              setStatus(
+                c
+                  ? `${c} NN canopy polygons in view (Qatar scan)`
+                  : `No NN polygons in view · ${next?.error ?? "zoom closer"}`,
+              );
+            },
+          );
+        } catch (err) {
+          showSatelliteBasemap(e, groundEdges);
+          raiseGroundEdges(e, groundEdges);
+          setStatus(
+            `NN vegetation unavailable · ${err instanceof Error ? err.message : "error"}`,
           );
         }
         return;

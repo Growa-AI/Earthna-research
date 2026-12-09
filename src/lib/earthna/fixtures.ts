@@ -67,6 +67,19 @@ export const DEMO_LAYERS: LayerCatalogueRow[] = [
     sort_order: 22,
   },
   {
+    id: "2d",
+    organization_id: DEMO_ACCESS.organization_id!,
+    mode_id: "nn_vegetation",
+    group_name: "AI / ML layers",
+    name: "NN vegetation (Qatar scan)",
+    tag: "DERIVED",
+    color: "#00FF6A",
+    description:
+      "Plant-scale canopy polygons from the nationwide GPU/NN GeoJSON scan imported to PostGIS",
+    status: "available",
+    sort_order: 22,
+  },
+  {
     id: "3",
     organization_id: DEMO_ACCESS.organization_id!,
     mode_id: "ndvi",
